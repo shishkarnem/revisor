@@ -525,7 +525,7 @@ export default function CabinetTaskReview({
                 {/* Executor Info Row */}
                 <div className="flex items-center gap-3 pt-2 border-t border-amber-500/20">
                   <img
-                    src="/file/27/iirr1.png"
+                    src="https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH08O04SHj81IQIKA10cCh5RQwB2Ayh-Ax8JKhUZEyQlNS0sKx1iPW8KAQoGB2gcLjRPMjQ4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png"
                     alt={task.executorName || 'Исполнитель'}
                     className="w-10 h-10 rounded-xl border border-amber-400 object-cover shadow-sm shrink-0"
                   />

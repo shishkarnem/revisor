@@ -15,14 +15,14 @@ interface AIOverlayProps {
 }
 
 const MASCOTS = {
-  welcome: '/file/27/iirr1.png', // friendly RR greets
-  bell: '/file/33/iirr7.png',    // notifications with megaphone
-  serious: '/file/32/iirr6.png', // crossed arms
-  happy: '/file/26/iirr13.png',   // flying on rocket & waving
-  success: '/file/28/iirr2.png', // shows report checklist
-  clock: '/file/31/iirr5.png',   // serious points to watch/clock
-  test: '/file/29/iirr3.png',    // thinks with a question mark
-  sad: '/file/30/iirr4.png',     // broken & sad with error
+  welcome: 'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH08O04SHj81IQIKA10cCh5RQwB2Ayh-Ax8JKhUZEyQlNS0sKx1iPW8KAQoGB2gcLjRPMjQ4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png', // friendly RR greets
+  bell: 'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGMWO04SH24ZAhUDKwk4KyQ3RWhQHBdmJx0wF08ZEyQuNS0sKx1iPW8KBwU1Z2YIM3M7LDA4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',    // notifications with megaphone
+  serious: 'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGJjO04SHykxDQ92KCkmbTAnQhNiKxl8KD0YDiIZEyQtNS0sKx1iPW8KAC5SfmcRFAMZOh04NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png', // crossed arms
+  happy: 'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH0GO04SHg4bOQcTNiAdESIQXT8FLxl8IHgyFSAZEyM7NS0sKx1iPW8KAhUCUDAcSx0qag04NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',   // flying on rocket & waving
+  success: 'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH1jO04SHixjOlEhNggwGjYgUhAAcBILOX8bIyIZEyQnNS0sKx1iPW8KBSVTVAgTHA5MN2o4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png', // shows report checklist
+  clock: 'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGI8O04SHz4qDxUxLVlfamEkRx9hNDlrOXIQKDYZEyQsNS0sKx1iPW8KBA04BSlmMXQSGWc4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',   // serious points to watch/clock
+  test: 'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGIWO04SHx4bWy0wNVwMbQMtWQxMcTl2On4rIBcZEyQhNS0sKx1iPW8KAiIQdh4qGDQ1ASI4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',    // thinks with a question mark
+  sad: 'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGIGO04SHwwWRRY8CzsHAzcLcxdnCDZEHTIWMjgZEyQjNS0sKx1iPW8KB34xSxQiGwMZbiE4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',     // broken & sad with error
 };
 
 const WAITING_PHRASES = [

@@ -35,7 +35,7 @@ import { UserProfile, TariffState, Transaction, UserRole } from '../../types';
 import { TIMEZONE_OPTIONS, getSystemTimezone, setSystemTimezone, DEFAULT_TIMEZONE } from '../../utils/timezone';
 import { EmployeeEditModal } from '../../components/employees/EmployeeEditModal';
 import { OnboardingHeaderTrigger } from '../../components/onboarding/OnboardingModal';
-import { PWAInstallProfileButton } from '../../components/pwa/PWAInstallProfileButton';
+import { DevicePermissionsPanel } from '../../components/pwa/controls/DevicePermissionsPanel';
 import { filterActiveEmployees } from '../../utils/filters/employeeFilters';
 
 interface CabinetProfileProps {
@@ -605,7 +605,7 @@ export default function CabinetProfile({
   const avatarImage =
     [currentUser?.photo_url, currentUser?.avatarUrl, (currentUser as any)?.telegram_photo]
       .find((u) => typeof u === 'string' && u.trim() && !/t\.me\/|telegram\.org\/|telesco\.pe\//i.test(u)) ||
-    "/file/27/iirr1.png";
+    "https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH08O04SHj81IQIKA10cCh5RQwB2Ayh-Ax8JKhUZEyQlNS0sKx1iPW8KAQoGB2gcLjRPMjQ4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png";
   const [panelCopied, setPanelCopied] = useState(false);
 
   return (
@@ -1382,7 +1382,7 @@ export default function CabinetProfile({
                               onError={(e) => {
                                 const target = e.currentTarget;
                                 target.onerror = null;
-                                target.src = "/file/27/iirr1.png";
+                                target.src = "https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH08O04SHj81IQIKA10cCh5RQwB2Ayh-Ax8JKhUZEyQlNS0sKx1iPW8KAQoGB2gcLjRPMjQ4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png";
                               }}
                             />
                             {(displayUser?.is_premium || displayUser?.id === '91827364501' || displayUser?.telegram_id === '169262990') && (
@@ -1459,39 +1459,32 @@ export default function CabinetProfile({
                     )}
                   </div>
 
-                  {/* ПРИЛОЖЕНИЕ ДЛЯ ТЕЛЕФОНА (PWA) И НАСТРОЙКА PUSH */}
+                  {/* ПРИЛОЖЕНИЕ ДЛЯ ТЕЛЕФОНА (PWA) И РАЗРЕШЕНИЯ В 1 КЛИК */}
                   {!viewOnly && (
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className={`p-3 rounded-2xl border bg-transparent space-y-2 text-left transition-all ${
+                      className={`p-3 rounded-2xl border bg-transparent space-y-2.5 text-left transition-all ${
                         theme === 'dark'
                           ? 'border-amber-400/45 text-amber-50'
                           : 'border-amber-900/35 text-amber-950'
                       }`}
                       id="profile-pwa-push-card"
                     >
-                      <div className="flex items-start gap-2.5">
-                        <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#F4EE8E] via-[#E7C768] to-[#D99E41] text-amber-950 flex items-center justify-center shrink-0 border border-amber-300/70 shadow-sm">
-                          <Smartphone size={16} />
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#F4EE8E] via-[#E7C768] to-[#D99E41] text-amber-950 flex items-center justify-center shrink-0 border border-amber-300/70 shadow-sm">
+                            <Smartphone size={16} />
+                          </div>
+                          <div className="min-w-0 space-y-0.5">
+                            <p className={`text-[14px] font-bold leading-snug ${theme === 'dark' ? 'text-[#F4EE8E]' : 'text-amber-950'}`}>
+                              Приложение PWA и доступы
+                            </p>
+                            <p className={`text-[12px] leading-snug ${theme === 'dark' ? 'text-amber-100/85' : 'text-amber-900'}`}>
+                              Установка и выдача Push, микрофона, камеры, звука и GPS одной кнопкой.
+                            </p>
+                          </div>
                         </div>
-                        <div className="min-w-0 space-y-0.5">
-                          <p className={`text-[14px] font-bold leading-snug ${theme === 'dark' ? 'text-[#F4EE8E]' : 'text-amber-950'}`}>
-                            Приложение для телефона
-                          </p>
-                          <p className={`text-[14px] leading-snug ${theme === 'dark' ? 'text-amber-100/85' : 'text-amber-900'}`}>
-                            Установите иконку на рабочий стол для быстрых уведомлений.
-                          </p>
-                        </div>
-                      </div>
 
-                      <div className="flex items-center gap-2 pt-0.5 flex-wrap sm:flex-nowrap">
-                        <PWAInstallProfileButton
-                          theme={theme}
-                          label="Добавить"
-                          installedLabel="Добавлено"
-                          iconOnlyOnMobile
-                          className="flex-1 min-w-[44px]"
-                        />
                         {onNavigate && (
                           <button
                             type="button"
@@ -1499,20 +1492,26 @@ export default function CabinetProfile({
                               e.stopPropagation();
                               onNavigate('profile_notifications');
                             }}
-                            title="Настроить уведомления"
-                            aria-label="Настроить уведомления"
-                            className={`min-h-[42px] px-2.5 py-2 rounded-xl border text-[14px] font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 bg-transparent min-w-[44px] flex-1 ${
+                            title="Настройки Push и уведомлений"
+                            aria-label="Настройки Push и уведомлений"
+                            className={`min-h-[36px] min-w-[36px] px-2.5 py-1.5 rounded-xl border text-[12px] font-bold transition-all cursor-pointer flex items-center justify-center gap-1 bg-transparent shrink-0 ${
                               theme === 'dark'
                                 ? 'border-amber-400/50 text-[#F4EE8E] hover:bg-amber-400/15'
                                 : 'border-amber-900/40 text-amber-950 hover:bg-amber-900/10'
                             }`}
                             id="profile-open-push-settings-btn"
                           >
-                            <SlidersHorizontal size={16} className="shrink-0" />
-                            <span className="hidden sm:inline whitespace-nowrap">Настроить</span>
+                            <SlidersHorizontal size={14} className="shrink-0" />
+                            <span className="hidden sm:inline whitespace-nowrap">Push</span>
                           </button>
                         )}
                       </div>
+
+                      <DevicePermissionsPanel
+                        userId={currentUser?.id}
+                        theme={theme}
+                        compact
+                      />
                     </div>
                   )}
 
@@ -1898,7 +1897,7 @@ export default function CabinetProfile({
                       onError={(e) => {
                         const target = e.currentTarget;
                         target.onerror = null;
-                        target.src = "/file/27/iirr1.png";
+                        target.src = "https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH08O04SHj81IQIKA10cCh5RQwB2Ayh-Ax8JKhUZEyQlNS0sKx1iPW8KAQoGB2gcLjRPMjQ4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png";
                       }}
                       className="w-full h-full object-cover [filter:sepia(0.85)_hue-rotate(-12deg)_saturate(2.2)_contrast(1.2)_brightness(0.95)] group-hover:[filter:none] transition-all duration-500"
                     />

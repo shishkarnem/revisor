@@ -369,7 +369,7 @@ export const ScheduleAiWorkflowModal: React.FC<ScheduleAiWorkflowModalProps> = (
           {/* Mascot Image */}
           <div className="relative w-28 h-28 sm:w-32 sm:h-32 mb-3 flex items-center justify-center">
             <img
-              src={errorMessage ? '/file/30/iirr4.png' : isCompleted ? '/file/28/iirr2.png' : '/file/27/iirr1.png'}
+              src={errorMessage ? 'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGIGO04SHwwWRRY8CzsHAzcLcxdnCDZEHTIWMjgZEyQjNS0sKx1iPW8KB34xSxQiGwMZbiE4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png' : isCompleted ? 'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH1jO04SHixjOlEhNggwGjYgUhAAcBILOX8bIyIZEyQnNS0sKx1iPW8KBSVTVAgTHA5MN2o4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png' : 'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH08O04SHj81IQIKA10cCh5RQwB2Ayh-Ax8JKhUZEyQlNS0sKx1iPW8KAQoGB2gcLjRPMjQ4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png'}
               alt="ИИ Ревизор"
               className="w-full h-full object-contain drop-shadow-[0_0_20px_rgba(231,199,104,0.4)] animate-pulse-slow"
               referrerPolicy="no-referrer"

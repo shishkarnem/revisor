@@ -169,7 +169,7 @@ export const ReportCascadeCheckOverlay: React.FC<ReportCascadeCheckOverlayProps>
               }}
             >
               <img 
-                src="/file/36/rr-logo.png" 
+                src="https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGNjO04SHD8GHjUsO189BgAAQTVZKRhQHAVJFUoZEyQqNS0sKx1iPW8KBggIdgUjExITMzg4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png" 
                 alt="Маскот ИИ Ревизор" 
                 className="w-full h-full object-contain filter drop-shadow-[0_0_8px_rgba(244,238,142,0.6)] animate-pulse"
                 onError={(e) => {

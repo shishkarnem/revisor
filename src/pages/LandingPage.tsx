@@ -718,7 +718,7 @@ export default function LandingPage({ onNavigate, onOpenLoginModal, currentUser 
           operatingSystem: 'Web, Telegram, iOS, Android',
           applicationCategory: 'BusinessApplication',
           url: `${origin}/`,
-          image: `${origin}/file/21/iirrsocial.jpg`,
+          image: `https://file.pro-talk.ru/tgf/GTUpJwQ9JCkYKglyGHQMIl8GO04QAiFmJgkpPTkpNBwHWRxecSN9Yw0KMg0ZEyETAjceCgoBGFEKDR4QURx7Lj84bBYpNQQeLA8YFgdnGHEWMGMtN05yTm9kWVx2bl1SGBMkTzhDL1JEJjw_EgstGT0CNywaIC0xBGA3AAwZVgAuOy4GJH9dVHVpW19rZFYD.jpg`,
           offers: {
             '@type': 'AggregateOffer',
             lowPrice: '290',
@@ -742,7 +742,7 @@ export default function LandingPage({ onNavigate, onOpenLoginModal, currentUser 
       'ИИ Ревизор, ИИ Рапорт, голосовые отчеты сотрудников, контроль проектов с ИИ, аудит смет КС-2 КС-3, Telegram бот отчетов, проверка чек-листов, геймификация персонала',
     path: '/',
     ogType: 'website',
-    image: '/file/21/iirrsocial.jpg',
+    image: 'https://file.pro-talk.ru/tgf/GTUpJwQ9JCkYKglyGHQMIl8GO04QAiFmJgkpPTkpNBwHWRxecSN9Yw0KMg0ZEyETAjceCgoBGFEKDR4QURx7Lj84bBYpNQQeLA8YFgdnGHEWMGMtN05yTm9kWVx2bl1SGBMkTzhDL1JEJjw_EgstGT0CNywaIC0xBGA3AAwZVgAuOy4GJH9dVHVpW19rZFYD.jpg',
     imageWidth: 1280,
     imageHeight: 756,
     imageAlt: 'ИИ Ревизор & ИИ Рапорт — Платформа контроля и отчетов',
@@ -844,7 +844,7 @@ export default function LandingPage({ onNavigate, onOpenLoginModal, currentUser 
               id="hero-mascot-box"
             >
               <ParallaxMascot 
-                src="/file/28/iirr2.png" 
+                src="https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH1jO04SHixjOlEhNggwGjYgUhAAcBILOX8bIyIZEyQnNS0sKx1iPW8KBSVTVAgTHA5MN2o4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png" 
                 alt="Робот-Помощник RR" 
                 className="w-[378px] h-[378px] sm:w-[540px] sm:h-[540px] md:w-[640px] md:h-[640px] lg:w-[700px] lg:h-[700px] max-w-none object-contain animate-pulse-slow relative z-10 translate-y-[-6px] sm:translate-y-12 md:translate-y-16"
                 style={{
@@ -1089,7 +1089,7 @@ export default function LandingPage({ onNavigate, onOpenLoginModal, currentUser 
                 {/* Inner Content */}
                 <div className="relative z-10 p-0 text-left flex flex-col sm:flex-row items-center sm:items-start gap-6 md:gap-8">
                   <img 
-                    src="/file/32/iirr6.png" 
+                    src="https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGJjO04SHykxDQ92KCkmbTAnQhNiKxl8KD0YDiIZEyQtNS0sKx1iPW8KAC5SfmcRFAMZOh04NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png" 
                     alt="Робот Ревизор" 
                     className="w-52 h-52 sm:w-60 sm:h-60 md:w-64 md:h-64 object-contain animate-bounce-slow shrink-0"
                     style={{
@@ -1227,7 +1227,7 @@ export default function LandingPage({ onNavigate, onOpenLoginModal, currentUser 
                 {/* Inner Content */}
                 <div className="relative z-10 p-0 text-left flex flex-col sm:flex-row items-center sm:items-start gap-6 md:gap-8">
                   <img 
-                    src="/file/34/iirr8.png" 
+                    src="https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGMGO04SHB0BXyF0IjwbMTErW3R3ADlUDhkxHAsZEyQoNS0sKx1iPW8KAy8TRSAAFiFKCwc4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png" 
                     alt="Робот Рапорт" 
                     className="w-52 h-52 sm:w-60 sm:h-60 md:w-64 md:h-64 object-contain animate-pulse-slow shrink-0"
                   />
@@ -1611,7 +1611,7 @@ export default function LandingPage({ onNavigate, onOpenLoginModal, currentUser 
                     className="flex flex-col sm:flex-row items-center gap-4 bg-transparent p-0 border-0 shadow-none overflow-visible w-full"
                   >
                     <img 
-                      src="/file/23/iirr10.png" 
+                      src="https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNHw8O04SGS4FWFEdL1QubSgPVGFWBThzO39PAhwZEyNcNS0sKx1iPW8KTyItfSQ5GH1PNhc4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png" 
                       alt="Робот RR" 
                       className="w-40 h-40 sm:w-44 sm:h-44 object-contain animate-pulse-slow shrink-0"
                     />
@@ -1709,7 +1709,7 @@ export default function LandingPage({ onNavigate, onOpenLoginModal, currentUser 
               className="flex justify-center mb-6"
             >
               <img 
-                src="/file/33/iirr7.png" 
+                src="https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGMWO04SH24ZAhUDKwk4KyQ3RWhQHBdmJx0wF08ZEyQuNS0sKx1iPW8KBwU1Z2YIM3M7LDA4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png" 
                 alt="Робот Маскот Отзывы" 
                 className="w-60 h-60 sm:w-64 sm:h-64 object-contain animate-bounce-slow"
               />

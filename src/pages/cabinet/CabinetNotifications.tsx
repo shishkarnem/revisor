@@ -173,7 +173,7 @@ export default function CabinetNotifications({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <PWAInstallProfileButton theme={detectedTheme} />
+          <PWAInstallProfileButton theme={detectedTheme} userId={resolvedUserId} />
           <button 
             onClick={onMarkAll}
             className="min-h-[44px] px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#FFF8B4] via-[#D4AF37] to-[#AA7C11] text-amber-950 font-bold text-[14px] border border-amber-300/80 transition-all cursor-pointer flex items-center justify-center gap-1.5 shadow-md hover:brightness-110 active:scale-95 shrink-0"
@@ -243,7 +243,7 @@ export default function CabinetNotifications({
         ) : (
           <div className="text-center py-12 rounded-3xl border border-amber-500/30 bg-transparent text-zinc-800 dark:text-[#F4EE8E] text-[14px] font-sans flex flex-col items-center justify-center space-y-4">
             <img 
-              src="/file/33/iirr7.png" 
+              src="https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGMWO04SH24ZAhUDKwk4KyQ3RWhQHBdmJx0wF08ZEyQuNS0sKx1iPW8KBwU1Z2YIM3M7LDA4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png" 
               alt="Уведомлений нет" 
               className="w-24 h-24 object-contain animate-bounce-slow select-none"
             />

@@ -1,10 +1,11 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { Share, PlusSquare, MoreVertical, Smartphone, X } from 'lucide-react';
+import { Share, PlusSquare, MoreVertical, Smartphone, X, ExternalLink } from 'lucide-react';
 
 interface PWAInstallGuideModalProps {
   isOpen: boolean;
   isIOS: boolean;
+  isInAppBrowser?: boolean;
   theme: 'dark' | 'light';
   onClose: () => void;
 }
@@ -12,6 +13,7 @@ interface PWAInstallGuideModalProps {
 export const PWAInstallGuideModal: React.FC<PWAInstallGuideModalProps> = ({
   isOpen,
   isIOS,
+  isInAppBrowser = false,
   theme,
   onClose,
 }) => {
@@ -21,15 +23,15 @@ export const PWAInstallGuideModal: React.FC<PWAInstallGuideModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-md bg-transparent"
+      className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-md bg-black/50"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
         className={`w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl border-2 p-5 sm:p-6 space-y-4 transition-all ${
           isDark
-            ? 'bg-[#1A0F02]/90 border-[#E7C768]/60 text-white shadow-[0_0_30px_rgba(244,238,142,0.3)]'
-            : 'bg-[#FFFBF5]/95 border-amber-800/40 text-amber-950 shadow-2xl'
+            ? 'bg-[#1A0F02]/95 border-[#E7C768]/60 text-white shadow-[0_0_30px_rgba(244,238,142,0.3)]'
+            : 'bg-[#FFFBF5] border-amber-800/40 text-amber-950 shadow-2xl'
         }`}
       >
         <div className="w-10 h-1.5 rounded-full bg-amber-500/40 mx-auto sm:hidden" />
@@ -41,12 +43,14 @@ export const PWAInstallGuideModal: React.FC<PWAInstallGuideModalProps> = ({
             </div>
             <div className="min-w-0">
               <h3 className={`text-base font-extrabold leading-snug ${isDark ? 'text-[#F4EE8E]' : 'text-amber-950'}`}>
-                Установка на рабочий стол
+                Добавить иконку приложения
               </h3>
               <p className={`text-[14px] ${isDark ? 'text-amber-100/80' : 'text-amber-900'}`}>
-                {isIOS
-                  ? 'Для iPhone и iPad (Safari): уведомления о отчетах и KPI на экран «Домой»'
-                  : 'Для Android и ПК: мгновенные уведомления с отчетами прямо на телефон'}
+                {isInAppBrowser
+                  ? 'Вы открыли сайт внутри встроенного браузера (Telegram/мессенджер)'
+                  : isIOS
+                    ? 'iOS разрешает добавление на экран «Домой» только через системную кнопку Safari'
+                    : 'Завершите закрепление иконки в один шаг через ваш браузер'}
               </p>
             </div>
           </div>
@@ -59,68 +63,78 @@ export const PWAInstallGuideModal: React.FC<PWAInstallGuideModalProps> = ({
                 ? 'border-amber-400/40 text-[#F4EE8E] hover:bg-amber-400/15'
                 : 'border-amber-800/30 text-amber-950 hover:bg-amber-100'
             }`}
-            aria-label="Закрыть инструкцию"
+            aria-label="Закрыть"
           >
             <X size={20} />
           </button>
         </div>
 
-        {isIOS ? (
+        {isInAppBrowser ? (
           <div className="space-y-3 text-[14px] leading-relaxed">
-            <div className={`p-3.5 rounded-2xl border flex items-start gap-3 ${
-              isDark ? 'bg-transparent border-amber-400/35 text-white' : 'bg-transparent border-amber-800/25 text-amber-950'
-            }`}>
+            <div
+              className={`p-3.5 rounded-2xl border flex items-start gap-3 ${
+                isDark ? 'bg-transparent border-amber-400/35 text-white' : 'bg-transparent border-amber-800/25 text-amber-950'
+              }`}
+            >
               <span className="w-7 h-7 rounded-full bg-gradient-to-r from-[#F4EE8E] to-[#D99E41] text-amber-950 font-black flex items-center justify-center shrink-0">
                 1
               </span>
               <div className="min-w-0">
-                <p className="font-bold">Откройте сайт в браузере Safari</p>
+                <p className="font-bold">Откройте страницу в системном браузере</p>
                 <p className={isDark ? 'text-amber-100/80' : 'text-amber-900'}>
-                  Нажмите на иконку <span className="inline-flex items-center gap-1 font-bold"><Share size={15} /> Поделиться</span> на нижней панели экрана.
+                  Нажмите <span className="inline-flex items-center gap-1 font-bold"><ExternalLink size={14} /> Открыть в {isIOS ? 'Safari' : 'Chrome'}</span> — после этого кнопка установки и Push сработают сразу в 1 клик.
+                </p>
+              </div>
+            </div>
+          </div>
+        ) : isIOS ? (
+          <div className="space-y-3 text-[14px] leading-relaxed">
+            <div
+              className={`p-3.5 rounded-2xl border flex items-start gap-3 ${
+                isDark ? 'bg-transparent border-amber-400/35 text-white' : 'bg-transparent border-amber-800/25 text-amber-950'
+              }`}
+            >
+              <span className="w-7 h-7 rounded-full bg-gradient-to-r from-[#F4EE8E] to-[#D99E41] text-amber-950 font-black flex items-center justify-center shrink-0">
+                1
+              </span>
+              <div className="min-w-0">
+                <p className="font-bold">Нажмите «Поделиться» в Safari</p>
+                <p className={isDark ? 'text-amber-100/80' : 'text-amber-900'}>
+                  Иконка <span className="inline-flex items-center gap-1 font-bold"><Share size={15} /> Поделиться</span> находится на нижней панели экрана iPhone или вверху на iPad.
                 </p>
               </div>
             </div>
 
-            <div className={`p-3.5 rounded-2xl border flex items-start gap-3 ${
-              isDark ? 'bg-transparent border-amber-400/35 text-white' : 'bg-transparent border-amber-800/25 text-amber-950'
-            }`}>
+            <div
+              className={`p-3.5 rounded-2xl border flex items-start gap-3 ${
+                isDark ? 'bg-transparent border-amber-400/35 text-white' : 'bg-transparent border-amber-800/25 text-amber-950'
+              }`}
+            >
               <span className="w-7 h-7 rounded-full bg-gradient-to-r from-[#F4EE8E] to-[#D99E41] text-amber-950 font-black flex items-center justify-center shrink-0">
                 2
               </span>
               <div className="min-w-0">
-                <p className="font-bold">Выберите пункт меню</p>
+                <p className="font-bold">Выберите «На экран Домой»</p>
                 <p className={isDark ? 'text-amber-100/80' : 'text-amber-900'}>
-                  Пролистайте список вниз и нажмите <span className="inline-flex items-center gap-1 font-bold"><PlusSquare size={15} /> На экран «Домой»</span>, затем «Добавить».
+                  Нажмите <span className="inline-flex items-center gap-1 font-bold"><PlusSquare size={15} /> На экран «Домой»</span> → «Добавить». При запуске иконки все доступы (включая Push) сразу проверятся автоматически.
                 </p>
               </div>
             </div>
           </div>
         ) : (
           <div className="space-y-3 text-[14px] leading-relaxed">
-            <div className={`p-3.5 rounded-2xl border flex items-start gap-3 ${
-              isDark ? 'bg-transparent border-amber-400/35 text-white' : 'bg-transparent border-amber-800/25 text-amber-950'
-            }`}>
+            <div
+              className={`p-3.5 rounded-2xl border flex items-start gap-3 ${
+                isDark ? 'bg-transparent border-amber-400/35 text-white' : 'bg-transparent border-amber-800/25 text-amber-950'
+              }`}
+            >
               <span className="w-7 h-7 rounded-full bg-gradient-to-r from-[#F4EE8E] to-[#D99E41] text-amber-950 font-black flex items-center justify-center shrink-0">
                 1
               </span>
               <div className="min-w-0">
-                <p className="font-bold">Откройте меню браузера</p>
+                <p className="font-bold">Доступные разрешения уже запрошены</p>
                 <p className={isDark ? 'text-amber-100/80' : 'text-amber-900'}>
-                  Нажмите кнопку <span className="inline-flex items-center gap-1 font-bold"><MoreVertical size={15} /> меню</span> в правом верхнем углу Chrome, Edge или Яндекс Браузера.
-                </p>
-              </div>
-            </div>
-
-            <div className={`p-3.5 rounded-2xl border flex items-start gap-3 ${
-              isDark ? 'bg-transparent border-amber-400/35 text-white' : 'bg-transparent border-amber-800/25 text-amber-950'
-            }`}>
-              <span className="w-7 h-7 rounded-full bg-gradient-to-r from-[#F4EE8E] to-[#D99E41] text-amber-950 font-black flex items-center justify-center shrink-0">
-                2
-              </span>
-              <div className="min-w-0">
-                <p className="font-bold">Установите приложение</p>
-                <p className={isDark ? 'text-amber-100/80' : 'text-amber-900'}>
-                  Нажмите «Установить приложение» или «Добавить на главный экран», чтобы запускать кабинет как отдельное приложение.
+                  Если окно быстрой установки было закрыто ранее или приложение уже установлено, откройте <span className="inline-flex items-center gap-1 font-bold"><MoreVertical size={15} /> меню браузера</span> → «Установить приложение».
                 </p>
               </div>
             </div>

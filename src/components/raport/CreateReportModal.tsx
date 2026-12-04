@@ -245,7 +245,7 @@ export const CreateReportModal: React.FC<CreateReportModalProps> = ({
       id: e.id,
       name: e.name,
       subtitle: `${e.position || 'Сотрудник'} ${e.department_id ? `• ${e.department_id}` : ''}`,
-      avatarUrl: e.photo_url || e.avatarUrl || '/file/27/iirr1.png',
+      avatarUrl: e.photo_url || e.avatarUrl || 'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH08O04SHj81IQIKA10cCh5RQwB2Ayh-Ax8JKhUZEyQlNS0sKx1iPW8KAQoGB2gcLjRPMjQ4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
       badge: e.role === 'DIRECTOR' ? 'Директор' : e.role === 'MANAGER' ? 'Руководитель' : undefined
     }));
   }, [dbEmployees]);

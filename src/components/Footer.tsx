@@ -60,7 +60,7 @@ export default function Footer({ onNavigate }: FooterProps) {
             <div className="flex flex-col gap-3">
               <div className="flex flex-wrap items-center gap-2.5">
                 <img
-                  src="/file/36/rr-logo.png"
+                  src="https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGNjO04SHD8GHjUsO189BgAAQTVZKRhQHAVJFUoZEyQqNS0sKx1iPW8KBggIdgUjExITMzg4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png"
                   alt="RR Logo"
                   className="w-8 h-8 object-contain shrink-0"
                 />

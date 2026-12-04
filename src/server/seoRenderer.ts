@@ -47,7 +47,7 @@ function replaceMetaTags(html: string, opts: {
   const safeOgTitle = escapeHtml(opts.ogTitle || opts.title);
   const safeOgDesc = escapeHtml(opts.ogDescription || opts.description);
   const safeUrl = escapeHtml(opts.canonicalUrl);
-  const safeImage = escapeHtml(opts.ogImage || `${opts.origin}/file/21/iirrsocial.jpg`);
+  const safeImage = escapeHtml(opts.ogImage || `https://file.pro-talk.ru/tgf/GTUpJwQ9JCkYKglyGHQMIl8GO04QAiFmJgkpPTkpNBwHWRxecSN9Yw0KMg0ZEyETAjceCgoBGFEKDR4QURx7Lj84bBYpNQQeLA8YFgdnGHEWMGMtN05yTm9kWVx2bl1SGBMkTzhDL1JEJjw_EgstGT0CNywaIC0xBGA3AAwZVgAuOy4GJH9dVHVpW19rZFYD.jpg`);
   const safeKeywords = escapeHtml(opts.keywords || '');
 
   let out = html
@@ -70,8 +70,8 @@ function replaceMetaTags(html: string, opts: {
     .replace(/<meta (?:name|property)="twitter:image" content="[^"]*"\s*\/?>/i, `<meta name="twitter:image" content="${safeImage}" />`)
     .replace(/<meta (?:name|property)="twitter:image:alt" content="[^"]*"\s*\/?>/i, `<meta name="twitter:image:alt" content="${safeOgTitle}" />`)
     .replace(/https:\/\/ii-rr\.ru\//g, `${opts.origin}/`)
-    .replace(/"\/file\/21\/iirrsocial\.jpg"/g, `"${opts.origin}/file/21/iirrsocial.jpg"`)
-    .replace(/"\/file\/36\/rr-logo\.png"/g, `"${opts.origin}/file/36/rr-logo.png"`);
+    .replace(/"\/file\/21\/iirrsocial\.jpg"/g, `"https://file.pro-talk.ru/tgf/GTUpJwQ9JCkYKglyGHQMIl8GO04QAiFmJgkpPTkpNBwHWRxecSN9Yw0KMg0ZEyETAjceCgoBGFEKDR4QURx7Lj84bBYpNQQeLA8YFgdnGHEWMGMtN05yTm9kWVx2bl1SGBMkTzhDL1JEJjw_EgstGT0CNywaIC0xBGA3AAwZVgAuOy4GJH9dVHVpW19rZFYD.jpg"`)
+    .replace(/"\/file\/36\/rr-logo\.png"/g, `"https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGNjO04SHD8GHjUsO189BgAAQTVZKRhQHAVJFUoZEyQqNS0sKx1iPW8KBggIdgUjExITMzg4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png"`);
 
   if (opts.ogImageWidth === null) {
     out = out.replace(/<meta property="og:image:width" content="[^"]*"\s*\/?>\s*/i, '');
@@ -213,7 +213,7 @@ export async function handleSitemapXml(req: Request, res: Response, getDb: () =>
     );
 
     const staticUrls = [
-      { loc: `${origin}/`, priority: '1.0', changefreq: 'daily', image: `${origin}/file/21/iirrsocial.jpg`, imageTitle: 'ИИ Ревизор & ИИ Рапорт — Платформа нейросетевого контроля' },
+      { loc: `${origin}/`, priority: '1.0', changefreq: 'daily', image: `https://file.pro-talk.ru/tgf/GTUpJwQ9JCkYKglyGHQMIl8GO04QAiFmJgkpPTkpNBwHWRxecSN9Yw0KMg0ZEyETAjceCgoBGFEKDR4QURx7Lj84bBYpNQQeLA8YFgdnGHEWMGMtN05yTm9kWVx2bl1SGBMkTzhDL1JEJjw_EgstGT0CNywaIC0xBGA3AAwZVgAuOy4GJH9dVHVpW19rZFYD.jpg`, imageTitle: 'ИИ Ревизор & ИИ Рапорт — Платформа нейросетевого контроля' },
       { loc: `${origin}/blog`, priority: '0.95', changefreq: 'daily', image: 'https://file.pro-talk.ru/tgf/GTUpJwQ9JCkYKlJzP2IIL1oQCjoEGDQjUQkQMR8fbWVWaWh8CDBXEDshGkg6KlEjKC0sKyAqCkQeBXAyRwQ9SQ1MCTMyDy0dBg8cEyNBEHQHUlEQCgN1PyQuUFF8Yllfa2FaBmN0ByRUNhgQNAkXGBBQKBteIjJnJn0AYn4gZxcsNQIsbAELXDkmQFlpYlAHaQZwVAtoe0E.jpg', imageTitle: 'Блог и SEO База знаний ИИ Ревизор и ИИ Рапорт' },
       { loc: `${origin}/academy`, priority: '0.9', changefreq: 'weekly', image: 'https://file.pro-talk.ru/tgf/GTUpJwQ9JCkYKlJzP2IIL1oQCjoEGDAjUQkQADwbMzQTY2hkFVR1ExNIER8vAV0pfT0sKyA6CkQeBXAyRwQ_O3xPNAAdViIOCikcEyNBEHQHUlEQCgN1PyQuUFF8Yllfa2FaBmN0ByRUNhgQNAkXGBBQKBteIjJnJn0AYn4gZxcsNQIsbAELXDkmQFlpYlAHaQZwVAtoe0E.jpg', imageTitle: 'Академия и регламенты работы с ИИ' },
       { loc: `${origin}/oferta`, priority: '0.6', changefreq: 'monthly', image: '', imageTitle: '' }
@@ -638,7 +638,7 @@ export function createSeoSsrMiddleware(getDb: () => Promise<PgDbAdapter>) {
           canonicalUrl: canonical,
           title: 'Блог и База Знаний ИИ Ревизор & ИИ Рапорт — Автоматизация бизнеса с ИИ',
           description: 'Экспертные руководства по голосовым отчетам сотрудников, контролю по чек-листам, строительному аудиту КС-2/КС-3 и геймификации.',
-          ogImage: `${origin}/file/21/iirrsocial.jpg`,
+          ogImage: `https://file.pro-talk.ru/tgf/GTUpJwQ9JCkYKglyGHQMIl8GO04QAiFmJgkpPTkpNBwHWRxecSN9Yw0KMg0ZEyETAjceCgoBGFEKDR4QURx7Lj84bBYpNQQeLA8YFgdnGHEWMGMtN05yTm9kWVx2bl1SGBMkTzhDL1JEJjw_EgstGT0CNywaIC0xBGA3AAwZVgAuOy4GJH9dVHVpW19rZFYD.jpg`,
           ogImageWidth: '1280',
           ogImageHeight: '756',
           replaceRootJsonLd: true,
@@ -674,7 +674,7 @@ export function createSeoSsrMiddleware(getDb: () => Promise<PgDbAdapter>) {
           );
           if (lesson) {
             const lessonCanonical = `${origin}/academy/${lesson.slug || lesson.id}`;
-            const lessonImage = lesson.cover_image ? toAbsoluteUrl(lesson.cover_image, origin) : `${origin}/file/21/iirrsocial.jpg`;
+            const lessonImage = lesson.cover_image ? toAbsoluteUrl(lesson.cover_image, origin) : `https://file.pro-talk.ru/tgf/GTUpJwQ9JCkYKglyGHQMIl8GO04QAiFmJgkpPTkpNBwHWRxecSN9Yw0KMg0ZEyETAjceCgoBGFEKDR4QURx7Lj84bBYpNQQeLA8YFgdnGHEWMGMtN05yTm9kWVx2bl1SGBMkTzhDL1JEJjw_EgstGT0CNywaIC0xBGA3AAwZVgAuOy4GJH9dVHVpW19rZFYD.jpg`;
             const lessonDesc = lesson.summary || `Пошаговая инструкция Академии ИИ Рапорт: ${lesson.title}`;
             const dateIso = lesson.created_at ? new Date(lesson.created_at).toISOString() : new Date().toISOString();
 
@@ -779,7 +779,7 @@ export function createSeoSsrMiddleware(getDb: () => Promise<PgDbAdapter>) {
           canonicalUrl: academyCanonical,
           title: 'Академия и Регламенты | ИИ Ревизор & ИИ Рапорт',
           description: 'Инструкции по работе с платформой ИИ Ревизор и ИИ Рапорт для директоров, руководителей отделов и сотрудников.',
-          ogImage: `${origin}/file/21/iirrsocial.jpg`,
+          ogImage: `https://file.pro-talk.ru/tgf/GTUpJwQ9JCkYKglyGHQMIl8GO04QAiFmJgkpPTkpNBwHWRxecSN9Yw0KMg0ZEyETAjceCgoBGFEKDR4QURx7Lj84bBYpNQQeLA8YFgdnGHEWMGMtN05yTm9kWVx2bl1SGBMkTzhDL1JEJjw_EgstGT0CNywaIC0xBGA3AAwZVgAuOy4GJH9dVHVpW19rZFYD.jpg`,
           ogImageWidth: '1280',
           ogImageHeight: '756',
           replaceRootJsonLd: true,
@@ -830,7 +830,7 @@ export function createSeoSsrMiddleware(getDb: () => Promise<PgDbAdapter>) {
           canonicalUrl: ofertaCanonical,
           title: 'Договор публичной оферты | ООО «РентРоп» — ИИ Ревизор & ИИ Рапорт',
           description: 'Официальный договор публичной оферты на предоставление доступа к SaaS-платформе ИИ Ревизор & ИИ Рапорт от ООО «РентРоп».',
-          ogImage: `${origin}/file/21/iirrsocial.jpg`,
+          ogImage: `https://file.pro-talk.ru/tgf/GTUpJwQ9JCkYKglyGHQMIl8GO04QAiFmJgkpPTkpNBwHWRxecSN9Yw0KMg0ZEyETAjceCgoBGFEKDR4QURx7Lj84bBYpNQQeLA8YFgdnGHEWMGMtN05yTm9kWVx2bl1SGBMkTzhDL1JEJjw_EgstGT0CNywaIC0xBGA3AAwZVgAuOy4GJH9dVHVpW19rZFYD.jpg`,
           ogImageWidth: '1280',
           ogImageHeight: '756',
           replaceRootJsonLd: true,
@@ -878,7 +878,7 @@ export function createSeoSsrMiddleware(getDb: () => Promise<PgDbAdapter>) {
         canonicalUrl: `${origin}/`,
         title: 'ИИ Ревизор & ИИ Рапорт — Контроль проектов и голосовые отчеты',
         description: 'Платформа управления проектами, голосовых отчетов в Telegram за 2 минуты, аудита смет КС-2/КС-3 и геймификации с ИИ. Тарифы от 290 ₽.',
-        ogImage: `${origin}/file/21/iirrsocial.jpg`,
+        ogImage: `https://file.pro-talk.ru/tgf/GTUpJwQ9JCkYKglyGHQMIl8GO04QAiFmJgkpPTkpNBwHWRxecSN9Yw0KMg0ZEyETAjceCgoBGFEKDR4QURx7Lj84bBYpNQQeLA8YFgdnGHEWMGMtN05yTm9kWVx2bl1SGBMkTzhDL1JEJjw_EgstGT0CNywaIC0xBGA3AAwZVgAuOy4GJH9dVHVpW19rZFYD.jpg`,
         ogImageWidth: '1280',
         ogImageHeight: '756',
         extraHeadJsonLd: homeExtraJsonLd

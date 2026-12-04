@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
-import { Download, CheckCircle2, WifiOff } from 'lucide-react';
-import { usePWAInstall, useOnlineStatus } from './usePWAInstall';
+import { Download, CheckCircle2, WifiOff, Loader2 } from 'lucide-react';
+import { useOnlineStatus } from './usePWAInstall';
+import { useDevicePermissions } from './controls/useDevicePermissions';
 import { PWAInstallGuideModal } from './PWAInstallGuideModal';
 
 interface PWAInstallProfileButtonProps {
   theme?: 'dark' | 'light';
+  userId?: string | null;
   label?: string;
   installedLabel?: string;
   iconOnlyOnMobile?: boolean;
@@ -13,12 +15,22 @@ interface PWAInstallProfileButtonProps {
 
 export const PWAInstallProfileButton: React.FC<PWAInstallProfileButtonProps> = ({
   theme,
-  label = 'Установить',
+  userId,
+  label = 'Установить и разрешить',
   installedLabel = 'Установлено',
   iconOnlyOnMobile = false,
-  className = ''
+  className = '',
 }) => {
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const {
+    snapshot,
+    isRequesting,
+    isInstalled,
+    isRelatedAppInstalled,
+    isIOS,
+    isInAppBrowser,
+    installAndGrantAll,
+    grantAllPermissionsOnly,
+  } = useDevicePermissions(userId);
   const [showGuide, setShowGuide] = useState(false);
 
   const resolvedTheme: 'dark' | 'light' =
@@ -28,19 +40,22 @@ export const PWAInstallProfileButton: React.FC<PWAInstallProfileButtonProps> = (
       : 'dark');
   const isDark = resolvedTheme === 'dark';
 
+  const effectiveInstalled = isInstalled || isRelatedAppInstalled;
+  const allGranted = Boolean(snapshot?.allGranted);
+
   const handleAction = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (isInstallable) {
-      const res = await install();
-      if (res === 'unavailable') {
-        setShowGuide(true);
-      }
+    if (effectiveInstalled) {
+      await grantAllPermissionsOnly();
       return;
     }
-    setShowGuide(true);
+    const res = await installAndGrantAll();
+    if (res.needsInstallGuide) {
+      setShowGuide(true);
+    }
   };
 
-  if (isInstalled) {
+  if (effectiveInstalled && allGranted) {
     return (
       <div
         onClick={(e) => e.stopPropagation()}
@@ -59,25 +74,35 @@ export const PWAInstallProfileButton: React.FC<PWAInstallProfileButtonProps> = (
     );
   }
 
+  const effectiveLabel = effectiveInstalled
+    ? `Доступы (${snapshot?.grantedCount ?? 0}/${snapshot?.applicableCount ?? 5})`
+    : label;
+
   return (
     <>
       <button
         type="button"
         onClick={handleAction}
-        title={label}
-        aria-label={label}
+        disabled={isRequesting}
+        title={effectiveLabel}
+        aria-label={effectiveLabel}
         className={`min-h-[42px] px-2.5 py-2 rounded-xl bg-gradient-to-r from-[#F4EE8E] via-[#E7C768] to-[#D99E41] text-amber-950 font-bold text-[14px] border border-amber-300/80 transition-all cursor-pointer flex items-center justify-center gap-1.5 shadow-md hover:brightness-105 active:scale-95 min-w-0 ${className}`}
         id="profile-notifications-pwa-install-btn"
       >
-        <Download size={16} className="shrink-0" />
+        {isRequesting ? (
+          <Loader2 size={16} className="shrink-0 animate-spin" />
+        ) : (
+          <Download size={16} className="shrink-0" />
+        )}
         <span className={iconOnlyOnMobile ? 'hidden sm:inline whitespace-nowrap' : 'whitespace-nowrap'}>
-          {label}
+          {effectiveLabel}
         </span>
       </button>
 
       <PWAInstallGuideModal
         isOpen={showGuide}
         isIOS={isIOS}
+        isInAppBrowser={isInAppBrowser}
         theme={resolvedTheme}
         onClose={() => setShowGuide(false)}
       />

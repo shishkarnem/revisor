@@ -28,7 +28,7 @@ import { TaskAiMentorModal, MentorModalTab } from '../mentor/TaskAiMentorModal';
 import { filterActiveEmployees } from '../../../utils/filters/employeeFilters';
 
 const getUserAvatar = (user: any): string => {
-  if (!user) return "/file/27/iirr1.png";
+  if (!user) return "https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH08O04SHj81IQIKA10cCh5RQwB2Ayh-Ax8JKhUZEyQlNS0sKx1iPW8KAQoGB2gcLjRPMjQ4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png";
   const candidates = [user.photo_url, user.avatarUrl, user.telegram_photo];
   for (const c of candidates) {
     if (
@@ -40,7 +40,7 @@ const getUserAvatar = (user: any): string => {
       return c;
     }
   }
-  return "/file/27/iirr1.png";
+  return "https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH08O04SHj81IQIKA10cCh5RQwB2Ayh-Ax8JKhUZEyQlNS0sKx1iPW8KAQoGB2gcLjRPMjQ4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png";
 };
 
 export interface TaskDetailData {
@@ -1196,7 +1196,7 @@ ${combinedAnswersSummary}
                 src={getUserAvatar(currentUser)}
                 alt={task.executorName || "Исполнитель"}
                 onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).src = "/file/27/iirr1.png";
+                  (e.currentTarget as HTMLImageElement).src = "https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH08O04SHj81IQIKA10cCh5RQwB2Ayh-Ax8JKhUZEyQlNS0sKx1iPW8KAQoGB2gcLjRPMjQ4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png";
                 }}
                 className="w-11 h-11 sm:w-14 sm:h-14 rounded-xl sm:rounded-2xl border-2 border-amber-400 object-cover shadow-[0_0_15px_rgba(244,238,142,0.35)] shrink-0"
               />

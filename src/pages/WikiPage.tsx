@@ -150,7 +150,7 @@ export default function WikiPage() {
             
             {/* Mascot on the left */}
             <img 
-              src="/file/29/iirr3.png" 
+              src="https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGIWO04SHx4bWy0wNVwMbQMtWQxMcTl2On4rIBcZEyQhNS0sKx1iPW8KAiIQdh4qGDQ1ASI4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png" 
               alt="Робот RR Вики" 
               className="w-12 h-12 object-contain animate-pulse-slow drop-shadow-[0_0_12px_rgba(231,199,104,0.4)] flex-shrink-0"
             />
@@ -221,7 +221,7 @@ export default function WikiPage() {
             {/* Mascot on Left */}
             <div className="flex items-center gap-2 min-w-0">
               <img 
-                src="/file/29/iirr3.png" 
+                src="https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGIWO04SHx4bWy0wNVwMbQMtWQxMcTl2On4rIBcZEyQhNS0sKx1iPW8KAiIQdh4qGDQ1ASI4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png" 
                 alt="Робот RR Вики" 
                 className="w-10 h-10 object-contain drop-shadow-[0_0_10px_rgba(231,199,104,0.4)] flex-shrink-0"
               />

@@ -47,6 +47,7 @@ import { CabinetCopilot } from '../components/copilot/CabinetCopilot';
 import { OnboardingModal, OnboardingHeaderTrigger } from '../components/onboarding/OnboardingModal';
 import { PWAInstallBanner } from '../components/pwa/PWAInstallBanner';
 import { OfflineIndicator } from '../components/pwa/PWAInstallProfileButton';
+import { PWAPermissionGuardBanner } from '../components/pwa/controls/PWAPermissionGuardBanner';
 import { CommsWorkspace } from '../components/comms/CommsWorkspace';
 import { VideoCallModal } from '../components/comms/VideoCallModal';
 import { CommsGlobalOverlay } from '../components/comms/CommsGlobalOverlay';
@@ -63,19 +64,19 @@ interface CabinetPageProps {
 
 // Fallback mascots for profile avatars
 const MASCOT_AVATARS = [
-  '/file/27/iirr1.png',
-  '/file/28/iirr2.png',
-  '/file/29/iirr3.png',
-  '/file/30/iirr4.png',
-  '/file/31/iirr5.png',
-  '/file/32/iirr6.png',
-  '/file/33/iirr7.png',
-  '/file/34/iirr8.png',
-  '/file/35/iirr9.png',
-  '/file/23/iirr10.png',
-  '/file/24/iirr11.png',
-  '/file/25/iirr12.png',
-  '/file/26/iirr13.png',
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH08O04SHj81IQIKA10cCh5RQwB2Ayh-Ax8JKhUZEyQlNS0sKx1iPW8KAQoGB2gcLjRPMjQ4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH1jO04SHixjOlEhNggwGjYgUhAAcBILOX8bIyIZEyQnNS0sKx1iPW8KBSVTVAgTHA5MN2o4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGIWO04SHx4bWy0wNVwMbQMtWQxMcTl2On4rIBcZEyQhNS0sKx1iPW8KAiIQdh4qGDQ1ASI4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGIGO04SHwwWRRY8CzsHAzcLcxdnCDZEHTIWMjgZEyQjNS0sKx1iPW8KB34xSxQiGwMZbiE4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGI8O04SHz4qDxUxLVlfamEkRx9hNDlrOXIQKDYZEyQsNS0sKx1iPW8KBA04BSlmMXQSGWc4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGJjO04SHykxDQ92KCkmbTAnQhNiKxl8KD0YDiIZEyQtNS0sKx1iPW8KAC5SfmcRFAMZOh04NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGMWO04SH24ZAhUDKwk4KyQ3RWhQHBdmJx0wF08ZEyQuNS0sKx1iPW8KBwU1Z2YIM3M7LDA4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGMGO04SHB0BXyF0IjwbMTErW3R3ADlUDhkxHAsZEyQoNS0sKx1iPW8KAy8TRSAAFiFKCwc4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGM8O04SHAsbHycrEC4xDGBXRDBhCwVcEzxKFjQZEyQpNS0sKx1iPW8KTTIiQCgSJgEWCRg4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNHw8O04SGS4FWFEdL1QubSgPVGFWBThzO39PAhwZEyNcNS0sKx1iPW8KTyItfSQ5GH1PNhc4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNHxjO04SGW8mLg4XFiQwPiUwADZqczhwFQ4Adx0ZEyNdNS0sKx1iPW8KGHQQaDIvEwMzKQE4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH0WO04SHhIzJBARLkAYdBETRS0Hfy1GBDIzAC4ZEyNJNS0sKx1iPW8KACs4Xx0CNylPLj84NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH0GO04SHg4bOQcTNiAdESIQXT8FLxl8IHgyFSAZEyM7NS0sKx1iPW8KAhUCUDAcSx0qag04NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
 ];
 
 const getDeterministicMascot = (idOrName?: string) => {
@@ -1495,7 +1496,7 @@ export default function CabinetPage({
           aria-label="На главную"
         >
           <img 
-            src="/file/36/rr-logo.png" 
+            src="https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGNjO04SHD8GHjUsO189BgAAQTVZKRhQHAVJFUoZEyQqNS0sKx1iPW8KBggIdgUjExITMzg4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png" 
             alt="RR Logo" 
             className="w-8 h-8 object-contain group-hover:rotate-12 transition-transform duration-300 drop-shadow-[0_0_8px_rgba(231,199,104,0.2)] shrink-0"
           />
@@ -1627,7 +1628,7 @@ export default function CabinetPage({
             className="flex items-center gap-2.5 cursor-pointer group"
           >
             <img 
-              src="/file/36/rr-logo.png" 
+              src="https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGNjO04SHD8GHjUsO189BgAAQTVZKRhQHAVJFUoZEyQqNS0sKx1iPW8KBggIdgUjExITMzg4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png" 
               alt="RR Logo" 
               className="w-8 h-8 object-contain group-hover:rotate-12 transition-transform duration-300 drop-shadow-[0_0_8px_rgba(231,199,104,0.2)]"
             />
@@ -1774,7 +1775,7 @@ export default function CabinetPage({
               <div className="flex items-center justify-between pb-4 border-b border-white/5 mb-4">
                 <div className="flex items-center gap-2">
                   <img 
-                    src="/file/36/rr-logo.png" 
+                    src="https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGNjO04SHD8GHjUsO189BgAAQTVZKRhQHAVJFUoZEyQqNS0sKx1iPW8KBggIdgUjExITMzg4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png" 
                     alt="RR Logo" 
                     className="w-7 h-7 object-contain"
                   />
@@ -2494,7 +2495,8 @@ export default function CabinetPage({
         {/* MAIN PANEL CONTENT */}
         <main className="flex-1 min-w-0 rounded-2xl transition-all duration-300 relative min-h-[500px] bg-transparent border-0 shadow-none p-0" id="cabinet-main-panel">
           <OfflineIndicator theme={theme} />
-          {activeTab !== 'comms' && <PWAInstallBanner theme={theme} />}
+          <PWAPermissionGuardBanner theme={theme} userId={currentUser?.id} />
+          {activeTab !== 'comms' && <PWAInstallBanner theme={theme} userId={currentUser?.id} />}
           
           {/* Glass layout reflection */}
           {activeTab !== 'revisor_tasks' && !activeTab.startsWith('profile') && activeTab !== 'settings' && activeTab !== 'tariff' && activeTab !== 'notifications' && (

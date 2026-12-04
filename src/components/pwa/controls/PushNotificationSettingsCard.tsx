@@ -1,8 +1,8 @@
 import React from 'react';
 import { BellRing, BellOff, Smartphone, Check, Send, AlertCircle } from 'lucide-react';
 import { usePWAInstall } from '../usePWAInstall';
-import { PWAInstallProfileButton } from '../PWAInstallProfileButton';
 import { usePushNotifications } from '../usePushNotifications';
+import { DevicePermissionsPanel } from './DevicePermissionsPanel';
 
 interface PushNotificationSettingsCardProps {
   userId?: string | null;
@@ -58,10 +58,10 @@ export const PushNotificationSettingsCard: React.FC<PushNotificationSettingsCard
           </div>
           <div className="min-w-0 space-y-1">
             <h4 className={`text-base font-bold leading-snug ${isDark ? 'text-[#F4EE8E]' : 'text-amber-950'}`}>
-              Push-уведомления на телефон и ПК (PWA)
+              Push-уведомления и доступы PWA
             </h4>
             <p className={`text-[14px] leading-relaxed ${isDark ? 'text-amber-100/85' : 'text-amber-900'}`}>
-              Мгновенное оповещение о новых отчетах, напоминаниях о дедлайнах и начислениях зарплаты по мотивации.
+              Единая настройка Push-уведомлений, камеры, микрофона, звука и геолокации на телефоне и ПК.
             </p>
           </div>
         </div>
@@ -83,28 +83,27 @@ export const PushNotificationSettingsCard: React.FC<PushNotificationSettingsCard
         </button>
       </div>
 
-      {/* Recommendation to install PWA on mobile */}
-      <div className={`rounded-2xl border p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${innerCardClass}`}>
+      {/* Unified 1-click PWA install + all 5 device permissions */}
+      <div className={`rounded-2xl border p-3.5 sm:p-4 space-y-3 ${innerCardClass}`}>
         <div className="flex items-start gap-3 min-w-0">
           <Smartphone size={20} className={`shrink-0 mt-0.5 ${isDark ? 'text-[#E7C768]' : 'text-amber-800'}`} />
           <div className="min-w-0 space-y-1">
             <p className={`text-[14px] font-bold leading-snug ${isDark ? 'text-[#F4EE8E]' : 'text-amber-950'}`}>
               {isInstalled
-                ? 'Приложение PWA уже установлено на ваше устройство'
-                : 'Рекомендуем установить приложение PWA на телефон'}
+                ? 'PWA установлено — проверьте или выдайте все разрешения в 1 клик'
+                : 'Установка PWA и выдача всех разрешений в 1 клик'}
             </p>
             <p className={`text-[14px] leading-relaxed ${isDark ? 'text-amber-100/85' : 'text-amber-900'}`}>
               {isInstalled
-                ? `Push-уведомления доставляются напрямую на главный экран даже при свернутом приложении.${settings.activeDevicesCount > 0 ? ` Активных устройств: ${settings.activeDevicesCount}.` : ''}`
+                ? `Push-уведомления доставляются напрямую на экран.${settings.activeDevicesCount > 0 ? ` Активных устройств: ${settings.activeDevicesCount}.` : ''}`
                 : isIOS
-                  ? 'Чтобы получать уведомления на iPhone с отчетами, напоминаниями и расчетами KPI, откройте сайт в Safari и нажмите «Поделиться» → «На экран Домой».'
-                  : 'Если вы хотите получать уведомления с отчетами, напоминаниями и начислениями прямо на телефон — установите PWA-приложение на экран смартфона.'}
+                  ? 'Нажмите кнопку ниже, чтобы выдать разрешения, а затем закрепите иконку через «Поделиться» → «На экран Домой».'
+                  : 'Одна кнопка установит приложение на главный экран и сразу запросит Push, микрофон, камеру, звук и GPS.'}
             </p>
           </div>
         </div>
-        <div className="shrink-0">
-          <PWAInstallProfileButton theme={resolvedTheme} />
-        </div>
+
+        <DevicePermissionsPanel userId={userId} theme={resolvedTheme} compact={compact} />
       </div>
 
       {/* Device permission / subscribe controls */}

@@ -334,7 +334,7 @@ export default function CabinetReferral({
         {/* Mascot */}
         <div className="w-24 h-24 sm:w-28 sm:h-28 shrink-0 flex items-center justify-center relative select-none">
           <img 
-            src="/file/33/iirr7.png" 
+            src="https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGMWO04SH24ZAhUDKwk4KyQ3RWhQHBdmJx0wF08ZEyQuNS0sKx1iPW8KBwU1Z2YIM3M7LDA4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png" 
             alt="Mascot RR Loud" 
             className="w-full h-full object-contain animate-bounce-slow"
           />

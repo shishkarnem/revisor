@@ -85,7 +85,7 @@ export default function AcademyPage({ onNavigate, activeSlug, theme = 'dark' }: 
       const postPath = `/academy/${slug}`;
       const postUrl = `${origin}${postPath}`;
       const desc = (activeReadingPost.summary || activeReadingPost.title).slice(0, 160);
-      const image = activeReadingPost.cover_image || '/file/21/iirrsocial.jpg';
+      const image = activeReadingPost.cover_image || 'https://file.pro-talk.ru/tgf/GTUpJwQ9JCkYKglyGHQMIl8GO04QAiFmJgkpPTkpNBwHWRxecSN9Yw0KMg0ZEyETAjceCgoBGFEKDR4QURx7Lj84bBYpNQQeLA8YFgdnGHEWMGMtN05yTm9kWVx2bl1SGBMkTzhDL1JEJjw_EgstGT0CNywaIC0xBGA3AAwZVgAuOy4GJH9dVHVpW19rZFYD.jpg';
       const absImage = image.startsWith('http') ? image : `${origin}${image.startsWith('/') ? '' : '/'}${image}`;
 
       return {
@@ -137,7 +137,7 @@ export default function AcademyPage({ onNavigate, activeSlug, theme = 'dark' }: 
       keywords: 'Академия ИИ Рапорт, инструкции ИИ Ревизор, база знаний, регламенты, обучение персонала',
       path: '/academy',
       ogType: 'website' as const,
-      image: '/file/21/iirrsocial.jpg',
+      image: 'https://file.pro-talk.ru/tgf/GTUpJwQ9JCkYKglyGHQMIl8GO04QAiFmJgkpPTkpNBwHWRxecSN9Yw0KMg0ZEyETAjceCgoBGFEKDR4QURx7Lj84bBYpNQQeLA8YFgdnGHEWMGMtN05yTm9kWVx2bl1SGBMkTzhDL1JEJjw_EgstGT0CNywaIC0xBGA3AAwZVgAuOy4GJH9dVHVpW19rZFYD.jpg',
       imageWidth: 1280,
       imageHeight: 756,
       imageAlt: 'Академия ИИ Рапорт и ИИ Ревизор',

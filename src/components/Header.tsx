@@ -81,7 +81,7 @@ export default function Header({
           id="header-logo-container"
         >
           <img 
-            src="/file/36/rr-logo.png" 
+            src="https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGNjO04SHD8GHjUsO189BgAAQTVZKRhQHAVJFUoZEyQqNS0sKx1iPW8KBggIdgUjExITMzg4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png" 
             alt="RR Logo" 
             className="w-10 h-10 object-contain drop-shadow-[0_0_10px_rgba(212,175,55,0.3)] shrink-0"
           />

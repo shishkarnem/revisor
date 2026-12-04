@@ -24,7 +24,7 @@ function getOrigin(): string {
 }
 
 function toAbsoluteUrl(urlOrPath: string | undefined, origin: string): string {
-  const fallback = `${origin}/file/21/iirrsocial.jpg`;
+  const fallback = `https://file.pro-talk.ru/tgf/GTUpJwQ9JCkYKglyGHQMIl8GO04QAiFmJgkpPTkpNBwHWRxecSN9Yw0KMg0ZEyETAjceCgoBGFEKDR4QURx7Lj84bBYpNQQeLA8YFgdnGHEWMGMtN05yTm9kWVx2bl1SGBMkTzhDL1JEJjw_EgstGT0CNywaIC0xBGA3AAwZVgAuOy4GJH9dVHVpW19rZFYD.jpg`;
   if (!urlOrPath || typeof urlOrPath !== 'string') return fallback;
   const trimmed = urlOrPath.trim();
   if (!trimmed || trimmed.startsWith('data:')) return fallback;

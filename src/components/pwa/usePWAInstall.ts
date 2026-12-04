@@ -5,22 +5,42 @@ export interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
+declare global {
+  interface Window {
+    __rrDeferredInstallPrompt?: BeforeInstallPromptEvent | null;
+  }
+  interface Navigator {
+    getInstalledRelatedApps?: () => Promise<Array<{ id?: string; platform?: string; url?: string }>>;
+  }
+}
+
 const DISMISS_STORAGE_KEY = 'rr_pwa_dismissed_until';
 const SNOOZE_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
 
-let sharedDeferredPrompt: BeforeInstallPromptEvent | null = null;
+let sharedDeferredPrompt: BeforeInstallPromptEvent | null =
+  typeof window !== 'undefined' ? window.__rrDeferredInstallPrompt || null : null;
 const promptListeners = new Set<(ev: BeforeInstallPromptEvent | null) => void>();
+
+function syncGlobalPrompt(ev: BeforeInstallPromptEvent | null) {
+  sharedDeferredPrompt = ev;
+  if (typeof window !== 'undefined') {
+    window.__rrDeferredInstallPrompt = ev;
+  }
+  promptListeners.forEach((cb) => cb(ev));
+}
 
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeinstallprompt', (e: Event) => {
     e.preventDefault();
-    sharedDeferredPrompt = e as BeforeInstallPromptEvent;
-    promptListeners.forEach((cb) => cb(sharedDeferredPrompt));
+    syncGlobalPrompt(e as BeforeInstallPromptEvent);
+  });
+
+  window.addEventListener('rr-pwa-install-prompt-changed', () => {
+    syncGlobalPrompt(window.__rrDeferredInstallPrompt || null);
   });
 
   window.addEventListener('appinstalled', () => {
-    sharedDeferredPrompt = null;
-    promptListeners.forEach((cb) => cb(null));
+    syncGlobalPrompt(null);
   });
 }
 
@@ -36,18 +56,39 @@ function readIsDismissed(): boolean {
   }
 }
 
+export function detectInAppBrowser(): boolean {
+  if (typeof window === 'undefined') return false;
+  const ua = window.navigator.userAgent.toLowerCase();
+  const hasTelegramWebApp = Boolean(
+    (window as unknown as { Telegram?: { WebApp?: { initData?: string } } }).Telegram?.WebApp?.initData
+  );
+  return (
+    hasTelegramWebApp ||
+    /telegram|fban|fbav|instagram|whatsapp|viber|line\/|micromessenger|wv\)/.test(ua)
+  );
+}
+
 export function usePWAInstall() {
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(sharedDeferredPrompt);
+  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(
+    () =>
+      sharedDeferredPrompt ||
+      (typeof window !== 'undefined' ? window.__rrDeferredInstallPrompt || null : null)
+  );
   const [isInstalled, setIsInstalled] = useState(false);
+  const [isRelatedAppInstalled, setIsRelatedAppInstalled] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
+  const [isAndroid, setIsAndroid] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
+  const [isInAppBrowser, setIsInAppBrowser] = useState(false);
   const [isDismissed, setIsDismissed] = useState<boolean>(readIsDismissed);
 
   useEffect(() => {
     const checkStandalone = () => {
       const standalone =
         window.matchMedia('(display-mode: standalone)').matches ||
-        (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+        window.matchMedia('(display-mode: minimal-ui)').matches ||
+        (window.navigator as unknown as { standalone?: boolean }).standalone === true ||
+        document.referrer.startsWith('android-app://');
       setIsInstalled(standalone);
     };
 
@@ -57,9 +98,30 @@ export function usePWAInstall() {
     const iosDevice =
       /iphone|ipad|ipod/.test(ua) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    const androidOrMobile = /android|iphone|ipad|ipod|mobile/.test(ua) || window.innerWidth < 1024;
+    const androidDevice = /android/.test(ua);
+    const mobileDevice = androidDevice || iosDevice || /mobile/.test(ua) || window.innerWidth < 1024;
     setIsIOS(iosDevice);
-    setIsMobile(androidOrMobile);
+    setIsAndroid(androidDevice);
+    setIsMobile(mobileDevice);
+    setIsInAppBrowser(detectInAppBrowser());
+
+    // Pick up early global prompt if fired prior to hook mount
+    if (window.__rrDeferredInstallPrompt && !sharedDeferredPrompt) {
+      sharedDeferredPrompt = window.__rrDeferredInstallPrompt;
+    }
+    setDeferredPrompt(sharedDeferredPrompt || window.__rrDeferredInstallPrompt || null);
+
+    // Check if Android already has WebAPK installed even when viewing in regular browser tab
+    if (typeof navigator.getInstalledRelatedApps === 'function') {
+      navigator
+        .getInstalledRelatedApps()
+        .then((apps) => {
+          if (Array.isArray(apps) && apps.length > 0) {
+            setIsRelatedAppInstalled(true);
+          }
+        })
+        .catch(() => {});
+    }
 
     const onPromptChange = (ev: BeforeInstallPromptEvent | null) => {
       setDeferredPrompt(ev);
@@ -68,8 +130,8 @@ export function usePWAInstall() {
 
     const onAppInstalled = () => {
       setIsInstalled(true);
-      sharedDeferredPrompt = null;
-      setDeferredPrompt(null);
+      setIsRelatedAppInstalled(true);
+      syncGlobalPrompt(null);
     };
 
     const mediaQuery = window.matchMedia('(display-mode: standalone)');
@@ -96,24 +158,34 @@ export function usePWAInstall() {
   }, []);
 
   const install = useCallback(async (): Promise<'accepted' | 'dismissed' | 'unavailable'> => {
-    const promptEvent = deferredPrompt || sharedDeferredPrompt;
+    const promptEvent =
+      deferredPrompt ||
+      sharedDeferredPrompt ||
+      (typeof window !== 'undefined' ? window.__rrDeferredInstallPrompt || null : null);
     if (!promptEvent) return 'unavailable';
-    await promptEvent.prompt();
-    const { outcome } = await promptEvent.userChoice;
-    if (outcome === 'accepted') {
-      setIsInstalled(true);
-      sharedDeferredPrompt = null;
-      setDeferredPrompt(null);
-      return 'accepted';
+    try {
+      await promptEvent.prompt();
+      const { outcome } = await promptEvent.userChoice;
+      if (outcome === 'accepted') {
+        setIsInstalled(true);
+        setIsRelatedAppInstalled(true);
+        syncGlobalPrompt(null);
+        return 'accepted';
+      }
+      return 'dismissed';
+    } catch {
+      return 'unavailable';
     }
-    return 'dismissed';
   }, [deferredPrompt]);
 
   return {
-    isInstallable: !!deferredPrompt,
+    isInstallable: Boolean(deferredPrompt || sharedDeferredPrompt || (typeof window !== 'undefined' && window.__rrDeferredInstallPrompt)),
     isInstalled,
+    isRelatedAppInstalled,
     isIOS,
+    isAndroid,
     isMobile,
+    isInAppBrowser,
     isDismissed,
     dismissFor14Days,
     install,

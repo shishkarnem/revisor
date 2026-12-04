@@ -311,9 +311,9 @@ export default function BlogPage({ onNavigate, activePostId, currentUser }: Blog
   const seoConfig = React.useMemo(() => {
     const origin = typeof window !== 'undefined' ? window.location.origin : 'https://ii-rr.ru';
     const toAbs = (img?: string) => {
-      if (!img) return `${origin}/file/21/iirrsocial.jpg`;
+      if (!img) return `https://file.pro-talk.ru/tgf/GTUpJwQ9JCkYKglyGHQMIl8GO04QAiFmJgkpPTkpNBwHWRxecSN9Yw0KMg0ZEyETAjceCgoBGFEKDR4QURx7Lj84bBYpNQQeLA8YFgdnGHEWMGMtN05yTm9kWVx2bl1SGBMkTzhDL1JEJjw_EgstGT0CNywaIC0xBGA3AAwZVgAuOy4GJH9dVHVpW19rZFYD.jpg`;
       if (img.startsWith('http://') || img.startsWith('https://')) {
-        return img.includes('unsplash.com') ? `${origin}/file/21/iirrsocial.jpg` : img;
+        return img.includes('unsplash.com') ? `https://file.pro-talk.ru/tgf/GTUpJwQ9JCkYKglyGHQMIl8GO04QAiFmJgkpPTkpNBwHWRxecSN9Yw0KMg0ZEyETAjceCgoBGFEKDR4QURx7Lj84bBYpNQQeLA8YFgdnGHEWMGMtN05yTm9kWVx2bl1SGBMkTzhDL1JEJjw_EgstGT0CNywaIC0xBGA3AAwZVgAuOy4GJH9dVHVpW19rZFYD.jpg` : img;
       }
       return `${origin}${img.startsWith('/') ? '' : '/'}${img}`;
     };
@@ -414,7 +414,7 @@ export default function BlogPage({ onNavigate, activePostId, currentUser }: Blog
       keywords: 'блог ИИ Ревизор, статьи про ИИ в бизнесе, голосовые отчеты, аудит смет КС-2, Telegram бот отчетов',
       path: '/blog',
       ogType: 'website' as const,
-      image: '/file/21/iirrsocial.jpg',
+      image: 'https://file.pro-talk.ru/tgf/GTUpJwQ9JCkYKglyGHQMIl8GO04QAiFmJgkpPTkpNBwHWRxecSN9Yw0KMg0ZEyETAjceCgoBGFEKDR4QURx7Lj84bBYpNQQeLA8YFgdnGHEWMGMtN05yTm9kWVx2bl1SGBMkTzhDL1JEJjw_EgstGT0CNywaIC0xBGA3AAwZVgAuOy4GJH9dVHVpW19rZFYD.jpg',
       imageWidth: 1280,
       imageHeight: 756,
       imageAlt: 'Блог ИИ Ревизор & ИИ Рапорт',

@@ -1442,7 +1442,7 @@ export default function CabinetTasksView({
                       <td colSpan={8} className="p-12 text-center text-slate-400 text-xs font-sans">
                         <div className="flex flex-col items-center justify-center space-y-3 py-6 select-none">
                           <img 
-                            src="/file/28/iirr2.png" 
+                            src="https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH1jO04SHixjOlEhNggwGjYgUhAAcBILOX8bIyIZEyQnNS0sKx1iPW8KBSVTVAgTHA5MN2o4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png" 
                             alt="Задач не найдено" 
                             className="w-24 h-24 object-contain animate-bounce-slow"
                           />

@@ -8,20 +8,20 @@ interface AppPreloaderProps {
 
 // Complete registry of all external images used across the application for strict caching
 const ASSETS_TO_PRELOAD = [
-  '/file/36/rr-logo.png',
-  '/file/27/iirr1.png',
-  '/file/28/iirr2.png',
-  '/file/29/iirr3.png',
-  '/file/30/iirr4.png',
-  '/file/31/iirr5.png',
-  '/file/32/iirr6.png',
-  '/file/33/iirr7.png',
-  '/file/34/iirr8.png',
-  '/file/35/iirr9.png',
-  '/file/23/iirr10.png',
-  '/file/24/iirr11.png',
-  '/file/25/iirr12.png',
-  '/file/26/iirr13.png'
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGNjO04SHD8GHjUsO189BgAAQTVZKRhQHAVJFUoZEyQqNS0sKx1iPW8KBggIdgUjExITMzg4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH08O04SHj81IQIKA10cCh5RQwB2Ayh-Ax8JKhUZEyQlNS0sKx1iPW8KAQoGB2gcLjRPMjQ4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH1jO04SHixjOlEhNggwGjYgUhAAcBILOX8bIyIZEyQnNS0sKx1iPW8KBSVTVAgTHA5MN2o4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGIWO04SHx4bWy0wNVwMbQMtWQxMcTl2On4rIBcZEyQhNS0sKx1iPW8KAiIQdh4qGDQ1ASI4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGIGO04SHwwWRRY8CzsHAzcLcxdnCDZEHTIWMjgZEyQjNS0sKx1iPW8KB34xSxQiGwMZbiE4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGI8O04SHz4qDxUxLVlfamEkRx9hNDlrOXIQKDYZEyQsNS0sKx1iPW8KBA04BSlmMXQSGWc4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGJjO04SHykxDQ92KCkmbTAnQhNiKxl8KD0YDiIZEyQtNS0sKx1iPW8KAC5SfmcRFAMZOh04NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGMWO04SH24ZAhUDKwk4KyQ3RWhQHBdmJx0wF08ZEyQuNS0sKx1iPW8KBwU1Z2YIM3M7LDA4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGMGO04SHB0BXyF0IjwbMTErW3R3ADlUDhkxHAsZEyQoNS0sKx1iPW8KAy8TRSAAFiFKCwc4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGM8O04SHAsbHycrEC4xDGBXRDBhCwVcEzxKFjQZEyQpNS0sKx1iPW8KTTIiQCgSJgEWCRg4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNHw8O04SGS4FWFEdL1QubSgPVGFWBThzO39PAhwZEyNcNS0sKx1iPW8KTyItfSQ5GH1PNhc4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNHxjO04SGW8mLg4XFiQwPiUwADZqczhwFQ4Adx0ZEyNdNS0sKx1iPW8KGHQQaDIvEwMzKQE4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH0WO04SHhIzJBARLkAYdBETRS0Hfy1GBDIzAC4ZEyNJNS0sKx1iPW8KACs4Xx0CNylPLj84NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH0GO04SHg4bOQcTNiAdESIQXT8FLxl8IHgyFSAZEyM7NS0sKx1iPW8KAhUCUDAcSx0qag04NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png'
 ];
 
 export default function AppPreloader({ onComplete, onTelegramUserLoaded }: AppPreloaderProps) {
@@ -339,7 +339,7 @@ export default function AppPreloader({ onComplete, onTelegramUserLoaded }: AppPr
           {/* Central RR Logo inside planet */}
           <div className="absolute inset-0 flex items-center justify-center">
             <img 
-              src="/file/36/rr-logo.png" 
+              src="https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGNjO04SHD8GHjUsO189BgAAQTVZKRhQHAVJFUoZEyQqNS0sKx1iPW8KBggIdgUjExITMzg4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png" 
               alt="RR Logo" 
               className="w-16 h-16 object-contain drop-shadow-[0_0_15px_rgba(26,15,2,0.6)] animate-pulse"
             />

@@ -50,7 +50,7 @@ interface CabinetFillReportProps {
 }
 
 const getUserAvatar = (user: UserProfile | null): string => {
-  if (!user) return "/file/27/iirr1.png";
+  if (!user) return "https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH08O04SHj81IQIKA10cCh5RQwB2Ayh-Ax8JKhUZEyQlNS0sKx1iPW8KAQoGB2gcLjRPMjQ4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png";
   const candidates = [user.photo_url, user.avatarUrl, (user as any)?.telegram_photo];
   for (const c of candidates) {
     if (
@@ -62,7 +62,7 @@ const getUserAvatar = (user: UserProfile | null): string => {
       return c;
     }
   }
-  return "/file/27/iirr1.png";
+  return "https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH08O04SHj81IQIKA10cCh5RQwB2Ayh-Ax8JKhUZEyQlNS0sKx1iPW8KAQoGB2gcLjRPMjQ4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png";
 };
 
 export default function CabinetFillReport({
@@ -4210,7 +4210,7 @@ ${authorDutiesText}`;
                   alt={currentUser?.name || "Пользователь"}
                   referrerPolicy="no-referrer"
                   onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).src = "/file/27/iirr1.png";
+                    (e.currentTarget as HTMLImageElement).src = "https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH08O04SHj81IQIKA10cCh5RQwB2Ayh-Ax8JKhUZEyQlNS0sKx1iPW8KAQoGB2gcLjRPMjQ4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png";
                   }}
                   className="w-10 h-10 sm:w-20 sm:h-20 rounded-xl sm:rounded-3xl border-2 border-amber-400 object-cover shadow-[0_0_20px_rgba(244,238,142,0.4)] shrink-0"
                 />

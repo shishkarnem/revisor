@@ -2,7 +2,7 @@ import { replaceSavDefaultImage } from '../blog/rssSchema';
 import { normalizeProTalkFileUrl } from '../blog/filestoreMigration';
 
 export function toAbsoluteUrl(urlOrPath: string | null | undefined, origin: string): string {
-  const fallback = `${origin}/file/21/iirrsocial.jpg`;
+  const fallback = `https://file.pro-talk.ru/tgf/GTUpJwQ9JCkYKglyGHQMIl8GO04QAiFmJgkpPTkpNBwHWRxecSN9Yw0KMg0ZEyETAjceCgoBGFEKDR4QURx7Lj84bBYpNQQeLA8YFgdnGHEWMGMtN05yTm9kWVx2bl1SGBMkTzhDL1JEJjw_EgstGT0CNywaIC0xBGA3AAwZVgAuOy4GJH9dVHVpW19rZFYD.jpg`;
   if (!urlOrPath || typeof urlOrPath !== 'string') return fallback;
   const trimmed = normalizeProTalkFileUrl(replaceSavDefaultImage(urlOrPath.trim()));
   if (!trimmed) return fallback;
@@ -58,7 +58,7 @@ export function resolveSeoBlogCoverImage(post: any): string {
       return normalizeProTalkFileUrl(replaceSavDefaultImage(c.trim()));
     }
   }
-  return '/file/21/iirrsocial.jpg';
+  return 'https://file.pro-talk.ru/tgf/GTUpJwQ9JCkYKglyGHQMIl8GO04QAiFmJgkpPTkpNBwHWRxecSN9Yw0KMg0ZEyETAjceCgoBGFEKDR4QURx7Lj84bBYpNQQeLA8YFgdnGHEWMGMtN05yTm9kWVx2bl1SGBMkTzhDL1JEJjw_EgstGT0CNywaIC0xBGA3AAwZVgAuOy4GJH9dVHVpW19rZFYD.jpg';
 }
 
 export function renderTgBlockToSemanticHtml(blockType: string, jsonText: string, origin: string): string {

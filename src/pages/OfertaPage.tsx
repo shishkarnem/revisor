@@ -63,7 +63,7 @@ export default function OfertaPage() {
     keywords: 'публичная оферта ООО РентРоп, политика конфиденциальности ИИ Рапорт, тарифы ИИ Ревизор, 152-ФЗ',
     path: '/oferta',
     ogType: 'website',
-    image: '/file/21/iirrsocial.jpg',
+    image: 'https://file.pro-talk.ru/tgf/GTUpJwQ9JCkYKglyGHQMIl8GO04QAiFmJgkpPTkpNBwHWRxecSN9Yw0KMg0ZEyETAjceCgoBGFEKDR4QURx7Lj84bBYpNQQeLA8YFgdnGHEWMGMtN05yTm9kWVx2bl1SGBMkTzhDL1JEJjw_EgstGT0CNywaIC0xBGA3AAwZVgAuOy4GJH9dVHVpW19rZFYD.jpg',
     imageWidth: 1280,
     imageHeight: 756,
     imageAlt: 'Публичная оферта и правовые документы ИИ Ревизор & ИИ Рапорт',

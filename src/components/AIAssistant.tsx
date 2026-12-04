@@ -267,7 +267,7 @@ export default function AIAssistant({ onNavigate, currentPath: propPath }: AIAss
               <div className="absolute inset-0 rounded-full shimmer-effect pointer-events-none" />
 
               <img 
-                src="/file/36/rr-logo.png" 
+                src="https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGNjO04SHD8GHjUsO189BgAAQTVZKRhQHAVJFUoZEyQqNS0sKx1iPW8KBggIdgUjExITMzg4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png" 
                 alt="RR AI" 
                 className="w-7 h-7 sm:w-8 sm:h-8 object-contain group-hover:scale-110 group-hover:rotate-12 transition-transform duration-300 relative z-10"
               />

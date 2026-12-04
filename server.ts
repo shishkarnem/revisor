@@ -153,9 +153,12 @@ async function ensureCabinetStatesTable(db: PgDbAdapter) {
 
 app.set("trust proxy", 1);
 
-// Allow camera, microphone, screen capture, and geolocation in embedded frames
+// Allow camera, microphone, speakers, autoplay, screen capture, and geolocation
 app.use((req, res, next) => {
-  res.setHeader("Permissions-Policy", "camera=*, microphone=*, geolocation=*, display-capture=*, screen-wake-lock=*");
+  res.setHeader(
+    "Permissions-Policy",
+    "camera=*, microphone=*, geolocation=*, autoplay=*, speaker-selection=*, display-capture=*, screen-wake-lock=*"
+  );
   next();
 });
 
@@ -14308,10 +14311,12 @@ async function initServer() {
 
     if (!isProdMode) {
       const { createServer: createViteServer } = await import("vite");
+      const enableHmr =
+        process.env.DISABLE_HMR !== "true" && process.env.ENABLE_VITE_HMR === "true";
       const vite = await createViteServer({
         server: {
           middlewareMode: true,
-          hmr: { server: httpServer },
+          hmr: enableHmr ? { server: httpServer } : false,
         },
         appType: "spa",
       });

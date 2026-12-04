@@ -265,7 +265,7 @@ export function TelegramAuthWidget({ currentUser, onUserUpdated, compact = false
                   onError={(e) => {
                     const target = e.currentTarget;
                     target.onerror = null;
-                    target.src = '/file/27/iirr1.png';
+                    target.src = 'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH08O04SHj81IQIKA10cCh5RQwB2Ayh-Ax8JKhUZEyQlNS0sKx1iPW8KAQoGB2gcLjRPMjQ4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png';
                   }}
                 />
               ) : (

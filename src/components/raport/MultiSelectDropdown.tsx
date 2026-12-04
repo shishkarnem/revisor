@@ -335,7 +335,7 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
                           alt={item.name}
                           className="w-7 h-7 rounded-full object-cover border border-amber-400/50 shrink-0"
                           onError={e => {
-                            (e.target as any).src = '/file/27/iirr1.png';
+                            (e.target as any).src = 'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH08O04SHj81IQIKA10cCh5RQwB2Ayh-Ax8JKhUZEyQlNS0sKx1iPW8KAQoGB2gcLjRPMjQ4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png';
                           }}
                         />
                       ) : (
