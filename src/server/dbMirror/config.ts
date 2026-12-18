@@ -21,6 +21,8 @@ export const EXCLUDED_MIRROR_TABLES = new Set([
   'db_mirror_outbox',
   'db_mirror_schema_log',
   'db_mirror_state',
+  'notification_dedup_locks',
+  'triggers_log',
 ]);
 
 export const IDENTITY_PK_TABLES = new Set([

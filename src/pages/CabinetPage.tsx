@@ -53,6 +53,7 @@ import { VideoCallModal } from '../components/comms/VideoCallModal';
 import { CommsGlobalOverlay } from '../components/comms/CommsGlobalOverlay';
 import { useCommsSocket } from '../hooks/useCommsSocket';
 import type { CommsColleague, IncomingCallInvite } from '../types/comms';
+import { useIsMobileViewportLocked } from '../components/cabinet/mobile';
 
 interface CabinetPageProps {
   currentPath: string;
@@ -541,6 +542,7 @@ export default function CabinetPage({
   onUpdateUser,
   onLogout
 }: CabinetPageProps) {
+  const isMobileViewportLocked = useIsMobileViewportLocked();
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     return (localStorage.getItem('cabinet_theme') as 'dark' | 'light') || 'dark';
   });
@@ -1464,8 +1466,16 @@ export default function CabinetPage({
 
   return (
     <div
-      className={`w-full font-sans px-3 sm:px-6 pt-16 pb-28 lg:pt-6 lg:pb-8 min-h-screen relative transition-colors duration-300 ${theme === 'dark' ? 'theme-dark text-white bg-[#140A01]' : 'theme-light text-amber-950 bg-[#FFFBF5]'}`}
-      style={{ paddingBottom: 'max(7rem, calc(5.5rem + env(safe-area-inset-bottom)))' }}
+      className={`w-full font-sans relative transition-colors duration-300 ${
+        isMobileViewportLocked
+          ? 'max-lg:h-[100dvh] max-lg:max-h-[100dvh] max-lg:overflow-hidden max-lg:overscroll-none max-lg:flex max-lg:flex-col max-lg:px-2 max-lg:pt-14 px-3 sm:px-6 lg:pt-6 lg:pb-8 lg:min-h-screen'
+          : 'px-3 sm:px-6 pt-16 pb-28 lg:pt-6 lg:pb-8 min-h-screen'
+      } ${theme === 'dark' ? 'theme-dark text-white bg-[#140A01]' : 'theme-light text-amber-950 bg-[#FFFBF5]'}`}
+      style={{
+        paddingBottom: isMobileViewportLocked
+          ? 'calc(4.75rem + env(safe-area-inset-bottom))'
+          : 'max(7rem, calc(5.5rem + env(safe-area-inset-bottom)))',
+      }}
       id="cabinet-root"
     >
       <SatelliteOrbitsBackground theme={theme} />
@@ -2060,7 +2070,14 @@ export default function CabinetPage({
         </div>
       )}
 
-      <div className="w-full grid grid-cols-1 gap-6 lg:flex lg:gap-2.5 items-start pb-20 lg:pb-0" id="cabinet-layout-grid">
+      <div
+        className={`w-full ${
+          isMobileViewportLocked
+            ? 'max-lg:flex-1 max-lg:min-h-0 max-lg:flex max-lg:flex-col max-lg:pb-0'
+            : 'grid grid-cols-1 gap-6 pb-20'
+        } lg:flex lg:flex-row lg:gap-2.5 lg:items-start lg:pb-0`}
+        id="cabinet-layout-grid"
+      >
         
         {/* SIDEBAR NAVIGATION */}
         <aside className={`hidden lg:block shrink-0 ${isSidebarCollapsed ? (selectedCategoryCollapsed ? 'lg:w-[110px]' : 'lg:w-[60px]') : 'lg:w-[240px]'} transition-all duration-300 rounded-2xl p-2 space-y-4 max-h-[1000px] ${isSidebarCollapsed ? 'overflow-visible' : 'overflow-y-auto overflow-x-hidden'} scrollbar-none bg-transparent border-0 shadow-none`} id="cabinet-sidebar">
@@ -2493,10 +2510,17 @@ export default function CabinetPage({
         </aside>
 
         {/* MAIN PANEL CONTENT */}
-        <main className="flex-1 min-w-0 rounded-2xl transition-all duration-300 relative min-h-[500px] bg-transparent border-0 shadow-none p-0" id="cabinet-main-panel">
+        <main
+          className={`flex-1 min-w-0 rounded-2xl transition-all duration-300 relative bg-transparent border-0 shadow-none p-0 ${
+            isMobileViewportLocked ? 'max-lg:min-h-0 max-lg:flex max-lg:flex-col max-lg:h-full' : 'min-h-[500px]'
+          }`}
+          id="cabinet-main-panel"
+        >
           <OfflineIndicator theme={theme} />
-          <PWAPermissionGuardBanner theme={theme} userId={currentUser?.id} />
-          {activeTab !== 'comms' && <PWAInstallBanner theme={theme} userId={currentUser?.id} />}
+          <div className={isMobileViewportLocked ? 'hidden lg:block' : ''}>
+            <PWAPermissionGuardBanner theme={theme} userId={currentUser?.id} />
+            {activeTab !== 'comms' && <PWAInstallBanner theme={theme} userId={currentUser?.id} />}
+          </div>
           
           {/* Glass layout reflection */}
           {activeTab !== 'revisor_tasks' && !activeTab.startsWith('profile') && activeTab !== 'settings' && activeTab !== 'tariff' && activeTab !== 'notifications' && (
@@ -2508,7 +2532,7 @@ export default function CabinetPage({
             initial={{ opacity: 0, y: 15 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.35, ease: 'easeOut' }}
-            className="w-full h-full"
+            className={`w-full h-full ${isMobileViewportLocked ? 'max-lg:flex-1 max-lg:min-h-0 max-lg:flex max-lg:flex-col' : ''}`}
           >
               {/* 1. Profile Page (profile, tariff, settings, referral, billing) */}
             <ProfilePage

@@ -22,10 +22,15 @@ import { CascadeStep } from '../../raport/ReportCascadeCheckOverlay';
 import { MiniAudioField } from '../../voice/MiniAudioField';
 import { AudioField } from '../../voice/AudioField';
 import { TaskPersonalPresetsModal, TaskPresetItem } from '../presets/TaskPersonalPresetsModal';
-import { TaskPresetDropdownButton } from '../presets/TaskPresetDropdownButton';
-import { TaskRiskIndicator } from '../mentor/TaskRiskIndicator';
 import { TaskAiMentorModal, MentorModalTab } from '../mentor/TaskAiMentorModal';
 import { filterActiveEmployees } from '../../../utils/filters/employeeFilters';
+import {
+  useMobileNoScrollViewport,
+  isEditableElementFocused,
+  IconInfoModal,
+  IconActionInfoPayload,
+} from '../../cabinet/mobile';
+import { TaskCardsTopBar } from '../mobile';
 
 const getUserAvatar = (user: any): string => {
   if (!user) return "https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH08O04SHj81IQIKA10cCh5RQwB2Ayh-Ax8JKhUZEyQlNS0sKx1iPW8KAQoGB2gcLjRPMjQ4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png";
@@ -139,6 +144,18 @@ export const CabinetTaskCardsPage: React.FC<CabinetTaskCardsPageProps> = ({
     blockerStatus: 'none'
   });
   const isManagerOrAdmin = ['admin', 'superadmin', 'director', 'manager', 'head'].includes(String(currentUser?.role || '').toLowerCase());
+  const [activeIconInfo, setActiveIconInfo] = useState<IconActionInfoPayload | null>(null);
+  const [isCompactViewport, setIsCompactViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 1024 : false
+  );
+
+  useMobileNoScrollViewport(true);
+
+  useEffect(() => {
+    const onResize = () => setIsCompactViewport(window.innerWidth < 1024);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   useEffect(() => {
     const compId = (currentUser as any)?.company_id || (currentUser as any)?.company || (currentTask as any)?.company_id || '';
@@ -1163,8 +1180,18 @@ ${combinedAnswersSummary}
     setCurrentStepIndex(prev => Math.max(0, prev - 1));
   };
 
+  const canInternalPlateScroll = (target: EventTarget | null, deltaY: number): boolean => {
+    const el = (target as HTMLElement | null)?.closest('[data-plate-scroll="true"]') as HTMLElement | null;
+    if (!el) return false;
+    if (el.scrollHeight <= el.clientHeight + 4) return false;
+    if (deltaY > 0) {
+      return el.scrollTop + el.clientHeight < el.scrollHeight - 4;
+    }
+    return el.scrollTop > 4;
+  };
+
   return (
-    <div className={`relative w-full min-h-[100dvh] sm:min-h-[860px] flex flex-col justify-between overflow-hidden p-0 m-0 select-none font-sans ${
+    <div className={`relative w-full max-lg:flex-1 max-lg:min-h-0 max-lg:h-full lg:min-h-[860px] flex flex-col justify-between overflow-hidden overscroll-none p-0 m-0 select-none font-sans ${
       isDark ? 'text-[#F4EE8E]' : 'text-amber-950'
     }`}>
 
@@ -1174,155 +1201,61 @@ ${combinedAnswersSummary}
       <TaskSaturnBackground parallaxOffset={parallaxOffset} />
 
       {/* ========================================================================= */}
-      {/* LAYER 2: TOP HUD HEADER (BACK BTN, EXECUTOR, TITLE, PROGRESS %, ACTIONS) */}
+      {/* LAYER 2: COMPACT ICON-ONLY TOP TOOLBAR + TRANSPARENT MODALS             */}
       {/* ========================================================================= */}
-      <div className="relative z-20 px-2 sm:px-4 py-2 sm:py-3 max-w-5xl mx-auto w-full flex flex-col items-center gap-2">
-        <div className={`w-full flex flex-row items-center justify-between gap-2 sm:gap-4 p-2.5 sm:p-5 rounded-2xl sm:rounded-3xl border-2 backdrop-blur-xl shadow-2xl transition-all ${
-          isDark ? 'bg-zinc-950/80 border-amber-400/60 text-white' : 'bg-white/80 border-amber-300 text-zinc-900'
-        }`}>
-          {/* Left: Back button + Real Avatar + Name + Position */}
-          <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
-            <button
-              onClick={onBack}
-              className="p-2 sm:p-2.5 rounded-xl sm:rounded-2xl bg-amber-500/20 border border-amber-400/40 text-[#F4EE8E] hover:bg-amber-400 hover:text-amber-950 transition-all cursor-pointer shrink-0"
-              title="Вернуться к карте и орбитам задач"
-            >
-              <ArrowLeft size={18} className="sm:w-5 sm:h-5" />
-            </button>
-
-            {/* Real Mascot Avatar - hidden on mobile screens */}
-            <div className="relative shrink-0 hidden md:block">
-              <img
-                src={getUserAvatar(currentUser)}
-                alt={task.executorName || "Исполнитель"}
-                onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).src = "https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH08O04SHj81IQIKA10cCh5RQwB2Ayh-Ax8JKhUZEyQlNS0sKx1iPW8KAQoGB2gcLjRPMjQ4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png";
-                }}
-                className="w-11 h-11 sm:w-14 sm:h-14 rounded-xl sm:rounded-2xl border-2 border-amber-400 object-cover shadow-[0_0_15px_rgba(244,238,142,0.35)] shrink-0"
-              />
-            </div>
-
-            <div className="min-w-0">
-              <div className="text-sm sm:text-base font-bold truncate text-[#E7C768]">
-                {task.executorName}
-              </div>
-              <div className="text-sm opacity-75 truncate">
-                {task.executorRole || 'Исполнитель задачи'} • {task.projectTitle}
-              </div>
-            </div>
-
-            {isNotMyTask && (
-              <button
-                type="button"
-                onClick={handleTakeTaskForMyself}
-                disabled={isSaving}
-                className="px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-[#F4EE8E] text-sm font-bold flex items-center gap-1.5 transition-all cursor-pointer shrink-0 shadow-sm"
-                title="Перевести задачу на себя и стать ответственным исполнителем"
-              >
-                <User size={15} className="text-[#E7C768]" />
-                <span className="hidden sm:inline">Взять себе</span>
-              </button>
-            )}
-          </div>
-
-          {/* Right: Progress bar & Action buttons */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-            {/* Dedicated Progress % Pill that never covers avatar */}
-            <div className="flex flex-col items-end gap-1 shrink-0">
-              <span className="text-sm font-mono font-bold text-amber-300">
-                {progressPercent}%
-              </span>
-              <div className="w-16 sm:w-24 h-2 rounded-full bg-amber-500/20 overflow-hidden border border-amber-400/30">
-                <div 
-                  className="h-full bg-gradient-to-r from-[#F4EE8E] to-[#D99E41] transition-all duration-300" 
-                  style={{ width: `${progressPercent}%` }} 
-                />
-              </div>
-            </div>
-
-            {/* AI Auto-fill Button */}
-            <button
-              type="button"
-              onClick={() => setIsAiAutofillOpen(true)}
-              className="p-2 sm:px-3 sm:py-2 rounded-xl border border-amber-400/40 bg-amber-500/15 hover:bg-amber-500/30 text-[#F4EE8E] text-sm font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-sm"
-              title="ИИ-автозаполнение полей через ProTalk"
-            >
-              <Sparkles size={16} className="text-[#E7C768]" />
-              <span className="hidden sm:inline">Автозаполнение ИИ</span>
-            </button>
-
-            {/* Personal Task Templates / Presets Dropdown */}
-            <TaskPresetDropdownButton
-              presets={userPresets}
-              onApplyPreset={handleApplyUserPreset}
-              onOpenModal={() => setIsPresetsModalOpen(true)}
-              isDark={isDark}
-            />
-
-          </div>
-        </div>
-
-        {/* Centered Task Title bar with golden border and status badge */}
-        <div className={`w-full py-2 px-3 sm:px-4 rounded-xl sm:rounded-2xl border backdrop-blur-xl shadow-lg flex items-center justify-between gap-3 ${
-          isDark ? 'bg-[#1A0F02]/85 border-[#E7C768]/50 text-[#F4EE8E] shadow-[0_0_25px_rgba(244,238,142,0.18)]' : 'bg-[#FAF6EC]/90 border-[#B8860B]/40 text-amber-950'
-        }`}>
-          <h1 className="text-sm sm:text-base font-black truncate flex-1">
-            🪐 {task.taskTitle}
-          </h1>
-
-          <div className="flex items-center gap-2 shrink-0">
-            {task.status === 'completed' ? (
-              <span className="px-2.5 py-1 rounded-xl bg-amber-500/25 border border-amber-400 text-amber-300 text-sm font-bold flex items-center gap-1">
-                <ShieldCheck size={15} />
-                <span>Принята ({task.score || 100}б)</span>
-              </span>
-            ) : (
-              <span className="px-2.5 py-1 rounded-xl border border-amber-500/40 bg-amber-500/15 text-sm font-semibold flex items-center gap-1">
-                <Clock size={15} />
-                <span>Срок: {task.deadlineDays} дн.</span>
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Proactive AI Risk, Cadence & Quick Mentor Strip */}
-        <TaskRiskIndicator
-          riskScore={taskMeta.riskScore}
-          riskLevel={taskMeta.riskLevel}
-          progressPercent={Math.max(progressPercent, taskMeta.progressPercent)}
-          checkCadence={taskMeta.checkCadence}
-          autonomyMode={taskMeta.autonomyMode}
-          blockerStatus={taskMeta.blockerStatus}
-          isDark={isDark}
-          onOpenMentor={(tab) => {
-            setMentorInitialTab(tab);
-            setIsMentorModalOpen(true);
-          }}
-        />
-
-        {/* Toast Save Notice */}
-        {saveNotice && (
-          <div className="p-2.5 px-4 rounded-2xl border border-amber-400 bg-amber-500/20 text-[#F4EE8E] text-sm font-bold flex items-center gap-2 animate-fade-in shadow-lg">
-            <Check size={16} />
-            <span>{saveNotice}</span>
-          </div>
-        )}
-      </div>
+      <TaskCardsTopBar
+        isLightTheme={!isDark}
+        taskTitle={task.taskTitle}
+        projectTitle={task.projectTitle}
+        description={task.description}
+        checkCriteria={task.checkCriteria}
+        executorName={task.executorName}
+        executorRole={task.executorRole}
+        executorAvatarUrl={getUserAvatar(currentUser)}
+        deadlineDays={task.deadlineDays}
+        status={task.status}
+        score={task.score}
+        progressPercent={progressPercent}
+        answeredCount={answeredCount}
+        totalFieldsCount={fields.length}
+        isNotMyTask={isNotMyTask}
+        isSaving={isSaving}
+        saveNotice={saveNotice}
+        userPresetsCount={userPresets.length}
+        taskMeta={taskMeta}
+        onBack={onBack}
+        onTakeTaskForMyself={handleTakeTaskForMyself}
+        onOpenAiAutofill={() => setIsAiAutofillOpen(true)}
+        onOpenPresetsModal={() => setIsPresetsModalOpen(true)}
+        onOpenMentor={(tab) => {
+          setMentorInitialTab(tab);
+          setIsMentorModalOpen(true);
+        }}
+        onShowInfo={setActiveIconInfo}
+      />
 
       {/* ========================================================================= */}
       {/* LAYER 3: 3D VERTICAL PERSPECTIVE CAROUSEL OF CRYSTALLINE PLATES           */}
       {/* ========================================================================= */}
-      <div className="relative w-full flex flex-col items-center my-auto py-2">
+      <div className="relative flex-1 min-h-0 w-full flex flex-col items-center justify-center overflow-hidden">
         <div 
-          className="relative w-full h-[calc(100dvh-200px)] min-h-[380px] max-h-[620px] sm:h-[620px] flex items-center justify-center select-none"
-          style={{ perspective: '1200px' }}
+          className="relative w-full h-full max-h-[620px] lg:h-[620px] flex items-center justify-center select-none"
+          style={{ perspective: '1200px', touchAction: 'none' }}
           onTouchStart={(e) => {
+            if (isEditableElementFocused(e.target)) {
+              touchStartYRef.current = null;
+              return;
+            }
             touchStartYRef.current = e.touches[0].clientY;
           }}
           onTouchEnd={(e) => {
+            if (isEditableElementFocused(e.target)) {
+              touchStartYRef.current = null;
+              return;
+            }
             if (touchStartYRef.current !== null) {
               const deltaY = touchStartYRef.current - e.changedTouches[0].clientY;
-              if (Math.abs(deltaY) > 30) {
+              if (Math.abs(deltaY) > 35 && !canInternalPlateScroll(e.target, deltaY)) {
                 if (deltaY > 0) handleNextStep();
                 else handlePrevStep();
               }
@@ -1330,6 +1263,8 @@ ${combinedAnswersSummary}
             touchStartYRef.current = null;
           }}
           onWheel={(e) => {
+            if (isEditableElementFocused(e.target)) return;
+            if (canInternalPlateScroll(e.target, e.deltaY)) return;
             const now = Date.now();
             if (now - lastWheelTimeRef.current < 200) return;
             if (Math.abs(e.deltaY) > 10) {
@@ -1339,25 +1274,35 @@ ${combinedAnswersSummary}
             }
           }}
         >
-          {/* Right Side Navigation Arrows & Step Counter - moved 10px further right on PC */}
-          <div className="absolute right-[2%] sm:right-[calc(50%-230px-34px)] top-1/2 -translate-y-1/2 z-40 flex flex-col items-center gap-1.5 sm:gap-2 bg-transparent p-0 border-0 shadow-none">
+          {/* Right Side Navigation Arrows & Step Counter */}
+          <div className="absolute right-1.5 sm:right-[calc(50%-230px-34px)] top-1/2 -translate-y-1/2 z-40 flex flex-col items-center gap-1.5 sm:gap-2 bg-transparent p-0 border-0 shadow-none">
             <button
+              type="button"
               onClick={handlePrevStep}
               disabled={currentStepIndex === 0}
-              className="p-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/30 text-amber-950 dark:text-[#F4EE8E] border border-amber-400/50 transition-all cursor-pointer active:scale-90 disabled:opacity-30"
+              className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border transition-all cursor-pointer active:scale-90 disabled:opacity-30 backdrop-blur-md ${
+                isDark
+                  ? 'bg-amber-500/15 hover:bg-amber-500/30 text-[#F4EE8E] border-amber-400/50'
+                  : 'bg-[#FFFBF5]/75 hover:bg-amber-200/70 text-amber-950 border-amber-900/40'
+              }`}
               title="Вверх (Предыдущая пластина)"
             >
               <ChevronUp size={20} />
             </button>
 
-            <span className="text-sm font-mono font-black text-amber-950 dark:text-amber-200 py-0.5 drop-shadow-sm">
+            <span className={`text-[14px] font-mono font-black py-0.5 drop-shadow-sm ${isDark ? 'text-amber-200' : 'text-amber-950'}`}>
               {currentStepIndex + 1}/{totalFillingSteps}
             </span>
 
             <button
+              type="button"
               onClick={handleNextStep}
               disabled={currentStepIndex === totalFillingSteps - 1}
-              className="p-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/30 text-amber-950 dark:text-[#F4EE8E] border border-amber-400/50 transition-all cursor-pointer active:scale-90 disabled:opacity-30"
+              className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border transition-all cursor-pointer active:scale-90 disabled:opacity-30 backdrop-blur-md ${
+                isDark
+                  ? 'bg-amber-500/15 hover:bg-amber-500/30 text-[#F4EE8E] border-amber-400/50'
+                  : 'bg-[#FFFBF5]/75 hover:bg-amber-200/70 text-amber-950 border-amber-900/40'
+              }`}
               title="Вниз (Следующая пластина)"
             >
               <ChevronDown size={20} />
@@ -1370,6 +1315,8 @@ ${combinedAnswersSummary}
             if (Math.abs(offset) > 2) return null;
 
             const isCenter = offset === 0;
+            const step1Y = isCompactViewport ? 118 : 140;
+            const step2Y = isCompactViewport ? 205 : 250;
 
             let translateY = 0;
             let scale = 1;
@@ -1384,25 +1331,25 @@ ${combinedAnswersSummary}
               rotateX = 0;
               zIndex = 30;
             } else if (offset === -1) {
-              translateY = -140;
+              translateY = -step1Y;
               scale = 0.78;
               opacity = 0.85;
               rotateX = 10;
               zIndex = 20;
             } else if (offset === -2) {
-              translateY = -250;
+              translateY = -step2Y;
               scale = 0.52;
               opacity = 0.7;
               rotateX = 20;
               zIndex = 10;
             } else if (offset === 1) {
-              translateY = 140;
+              translateY = step1Y;
               scale = 0.78;
               opacity = 0.85;
               rotateX = -10;
               zIndex = 20;
             } else if (offset === 2) {
-              translateY = 250;
+              translateY = step2Y;
               scale = 0.52;
               opacity = 0.7;
               rotateX = -20;
@@ -1428,11 +1375,11 @@ ${combinedAnswersSummary}
                   zIndex: zIndex,
                   transition: 'all 0.4s cubic-bezier(0.25, 0.8, 0.25, 1)'
                 }}
-                className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 group cursor-pointer w-[96%] max-w-[480px] min-h-[340px] max-h-[calc(100dvh-210px)] sm:max-h-[580px] h-auto shrink-0 select-none flex flex-col justify-between"
+                className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 group cursor-pointer w-[92%] max-w-[460px] min-h-[290px] max-h-[82%] lg:max-h-[580px] h-auto shrink-0 select-none flex flex-col justify-between"
               >
                 {/* SQUARE MATTE CRYSTALLINE PLATE */}
-                <div className={`relative w-full h-full min-h-[340px] max-h-[calc(100dvh-210px)] sm:max-h-[580px] rounded-[2rem] sm:rounded-[2.5rem] overflow-hidden p-4 sm:p-6 flex flex-col justify-between backdrop-blur-xl shadow-[0_20px_50px_rgba(0,0,0,0.6)] [will-change:transform] ${
-                  isDark ? 'bg-[#1A0F02]/70 text-amber-100' : 'bg-amber-50/90 text-zinc-900'
+                <div className={`relative w-full h-full min-h-[290px] max-h-full rounded-[2rem] sm:rounded-[2.5rem] overflow-hidden p-4 sm:p-6 flex flex-col justify-between backdrop-blur-xl shadow-[0_20px_50px_rgba(0,0,0,0.28)] [will-change:transform] ${
+                  isDark ? 'bg-[#1A0F02]/55 text-amber-100' : 'bg-[#FFFBF5]/75 text-amber-950'
                 }`}>
                   {/* SVG Crystal Frame & Chamfered Edge Overlay */}
                   <svg viewBox="0 0 400 400" preserveAspectRatio="none" className="absolute inset-0 w-full h-full pointer-events-none z-0">
@@ -1484,7 +1431,10 @@ ${combinedAnswersSummary}
                   )}
 
                   {/* PLATE CONTENT - strictly padded so no field overflows the dashed line */}
-                  <div className="relative z-10 px-5 sm:px-7 py-2 space-y-3 overflow-y-auto max-h-[calc(100%-60px)] pr-1 scrollbar-thin">
+                  <div
+                    data-plate-scroll="true"
+                    className="relative z-10 px-5 sm:px-7 py-2 space-y-3 overflow-y-auto max-h-[calc(100%-60px)] pr-1 scrollbar-thin"
+                  >
                     {/* CASE 1: REGULAR TASK CARD PLATE */}
                     {!isFinalStep && currentField && (
                       <div className="space-y-3">
@@ -1661,11 +1611,11 @@ ${combinedAnswersSummary}
 
       {/* AI AUTO-FILL PROMPT MODAL */}
       {isAiAutofillOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/60 backdrop-blur-sm animate-fade-in font-sans">
-          <div className={`w-full max-w-lg rounded-3xl border p-5 sm:p-6 shadow-2xl transition-all ${
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-transparent backdrop-blur-md animate-fade-in font-sans">
+          <div className={`w-full max-w-lg rounded-3xl border p-5 sm:p-6 shadow-2xl backdrop-blur-xl transition-all ${
             isDark
-              ? 'bg-[#1A0F02]/95 border-[#E7C768]/50 text-[#F4EE8E] shadow-[0_0_40px_rgba(244,238,142,0.2)]'
-              : 'bg-[#FAF6EC]/95 border-[#B8860B]/40 text-amber-950 shadow-2xl'
+              ? 'bg-[#1A0F02]/75 border-[#E7C768]/60 text-[#F4EE8E] shadow-[0_0_40px_rgba(244,238,142,0.24)]'
+              : 'bg-[#FFFBF5]/85 border-amber-900/45 text-amber-950 shadow-2xl'
           }`}>
             <div className="flex items-center justify-between border-b pb-3 mb-4 border-amber-500/20">
               <div className="flex items-center gap-2">
@@ -1803,11 +1753,11 @@ ${combinedAnswersSummary}
 
       {/* CUSTOM DELETE CONFIRMATION MODAL */}
       {isDeleteConfirmModalOpen && currentTask && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in font-sans">
-          <div className={`p-6 rounded-3xl border max-w-sm w-full space-y-4 shadow-2xl ${
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-transparent backdrop-blur-md animate-fade-in font-sans">
+          <div className={`p-6 rounded-3xl border max-w-sm w-full space-y-4 shadow-2xl backdrop-blur-xl ${
             isDark
-              ? 'bg-[#1A0F02]/95 border-[#E7C768]/50 text-[#F4EE8E] shadow-[0_0_30px_rgba(244,238,142,0.2)]'
-              : 'bg-[#FAF6EC]/95 border-[#B8860B]/40 text-amber-950 shadow-2xl'
+              ? 'bg-[#1A0F02]/75 border-[#E7C768]/60 text-[#F4EE8E] shadow-[0_0_30px_rgba(244,238,142,0.24)]'
+              : 'bg-[#FFFBF5]/85 border-amber-900/45 text-amber-950 shadow-2xl'
           }`}>
             <div className="flex items-center gap-2.5 text-base font-bold text-red-400">
               <Trash2 size={20} />
@@ -1895,6 +1845,13 @@ ${combinedAnswersSummary}
         subtitle={aiLoadingSubtitle}
         isLightTheme={!isDark}
         maxSeconds={120}
+      />
+
+      {/* TRANSPARENT LONG-PRESS / RIGHT-CLICK ICON INFO MODAL */}
+      <IconInfoModal
+        info={activeIconInfo}
+        isLightTheme={!isDark}
+        onClose={() => setActiveIconInfo(null)}
       />
     </div>
   );

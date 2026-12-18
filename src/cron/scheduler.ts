@@ -692,47 +692,8 @@ export async function checkReportRemindersAndDeadlines() {
   }
 }
 
-let lastBackupMskDay = -1;
-
 export function initBackupCronJob() {
-  console.log('[Cron] Daily 06:00 MSK Telegram Backup Service initialized');
-  setInterval(async () => {
-    try {
-      const now = new Date();
-      const mskTime = new Date(now.getTime() + 3 * 3600 * 1000);
-      const mskHour = mskTime.getUTCHours();
-      const mskMinute = mskTime.getUTCMinutes();
-      const currentMskDay = mskTime.getUTCDate();
-
-      if (mskHour === 6 && mskMinute === 0 && lastBackupMskDay !== currentMskDay) {
-        const db = await getDb();
-        if (db.targetRole === 'mirror') return;
-        if (!(await db.ping(2500))) return;
-        const mskDateKey = mskTime.toISOString().slice(0, 10);
-        const backupLock = await acquireDistributedCronLock(db, `cron-backup-06-${mskDateKey}`, 3600);
-        if (!backupLock) {
-          lastBackupMskDay = currentMskDay;
-          return;
-        }
-        lastBackupMskDay = currentMskDay;
-        console.log('[Cron] 06:00 MSK reached. Starting scheduled database backup to Telegram...');
-        const res = await executeDatabaseBackup('Ежедневный автобэкап в 06:00 МСК');
-        
-        await db.run(
-          'UPDATE cron_jobs SET lastRun = ?, lastResult = ? WHERE id = ?',
-          [
-            new Date().toISOString(),
-            res.success 
-              ? `Успешно отправлен в Telegram (${res.totalRows} строк, ${res.tablesCount} табл.)`
-              : `Ошибка отправки: ${res.error}`,
-            'cron-6'
-          ]
-        );
-      }
-    } catch (err: any) {
-      console.error('[Cron 06:00 MSK Backup Error]:', err.message);
-    }
-  }, 30000);
+  console.log('[Cron] Daily Telegram Backup consolidated to 03:00 MSK (Europe/Moscow)');
 }
 
 let cronSchedulerStarted = false;
@@ -789,7 +750,7 @@ export function startCronScheduler() {
     }
   });
 
-  // Job 2: Hourly Project Deadline Check
+  // Job 2: Hourly Project Deadline Check (writes trigger audit at most once per day per overdue task)
   cron.schedule('0 * * * *', async () => {
     let lockDb: any = null;
     let cronLock: string | null = null;
@@ -804,17 +765,23 @@ export function startCronScheduler() {
       console.log(`[Cron Job 2] Executing Project & Task Deadline Check at ${now}...`);
       
       const activeTasks = await db.all("SELECT * FROM tasks WHERE status != 'completed'");
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(0, 10);
       let delayedCount = 0;
 
       for (const t of activeTasks) {
         if (t.deadLine && t.deadLine < todayStr) {
           delayedCount++;
-          // Log trigger audit
-          await db.run(
-            'INSERT INTO triggers_log (triggerName, tableName, action, details) VALUES (?, ?, ?, ?)',
-            ['cron_deadline_check', 'tasks', 'WARNING', `Task ${t.id} '${t.title}' passed deadline (${t.deadLine})`]
-          );
+          const logClaim = await claimHourlyDedupSlot(db, `trig_deadline:${t.id}:${todayStr}`, {
+            kind: 'triggers_dedup',
+            target: String(t.id),
+            ttlSeconds: 82800,
+          });
+          if (logClaim.allowed) {
+            await db.run(
+              'INSERT INTO triggers_log (triggerName, tableName, action, details) VALUES (?, ?, ?, ?)',
+              ['cron_deadline_check', 'tasks', 'WARNING', `Task ${t.id} '${t.title}' passed deadline (${t.deadLine})`]
+            );
+          }
         }
       }
 
@@ -829,7 +796,7 @@ export function startCronScheduler() {
     }
   });
 
-  // Job 3: Daily midnight Log Cleanup
+  // Job 3: Daily midnight (MSK) Log & Ephemeral DB Garbage Cleanup
   cron.schedule('0 0 * * *', async () => {
     let lockDb: any = null;
     let cronLock: string | null = null;
@@ -841,39 +808,78 @@ export function startCronScheduler() {
       cronLock = await acquireDistributedCronLock(db, 'cron-3-cleanup', 600);
       if (!cronLock) return;
       const now = new Date().toISOString();
-      const cutoffIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-      console.log(`[Cron Job 3] Executing Daily Log Cleanup at ${now}...`);
+      const cutoff7dIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+      const outboxCutoffIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      const expiredLockMs = Date.now() - 3600 * 1000;
+      console.log(`[Cron Job 3] Executing Daily Log & Outbox Cleanup at ${now}...`);
       
-      const res = await db.run(
+      const resTrig = await db.run(
         `DELETE FROM triggers_log WHERE (created_at IS NOT NULL AND created_at < ?::timestamptz) OR (timestamp IS NOT NULL AND timestamp != '' AND timestamp < ?)`,
-        [cutoffIso, cutoffIso]
-      );
+        [cutoff7dIso, cutoff7dIso]
+      ).catch(() => ({ changes: 0 }));
+
+      const resLocks = await db.run(
+        `DELETE FROM notification_dedup_locks WHERE expires_at_ms IS NOT NULL AND expires_at_ms < ?`,
+        [expiredLockMs]
+      ).catch(() => ({ changes: 0 }));
+
+      let outboxDeleted = 0;
+      const resOutboxP = await db.run(
+        `DELETE FROM db_mirror_outbox WHERE status IN ('synced', 'skipped') AND created_at < ?::timestamptz`,
+        [outboxCutoffIso]
+      ).catch(() => ({ changes: 0 }));
+      outboxDeleted += Number(resOutboxP.changes || 0);
+
+      try {
+        const { getMirrorDb } = await import('../db/initDb');
+        const mirror = getMirrorDb();
+        if (await mirror.ping(2000)) {
+          const resOutboxM = await mirror.run(
+            `DELETE FROM db_mirror_outbox WHERE status IN ('synced', 'skipped') AND created_at < ?::timestamptz`,
+            [outboxCutoffIso]
+          ).catch(() => ({ changes: 0 }));
+          outboxDeleted += Number(resOutboxM.changes || 0);
+        }
+      } catch {
+        // ignore mirror cleanup if offline
+      }
+
+      const totalRemoved = Number(resTrig.changes || 0) + Number(resLocks.changes || 0) + outboxDeleted;
       await db.run(
         'UPDATE cron_jobs SET lastRun = ?, lastResult = ? WHERE id = ?',
-        [now, `Очистка завершена. Удалено устаревших записей: ${res.changes || 0}`, 'cron-3']
+        [now, `Очистка завершена. Удалено устаревших записей: ${totalRemoved}`, 'cron-3']
       );
     } catch (err: any) {
       console.error('[Cron Job 3 Error]:', err.message);
     } finally {
       if (lockDb && cronLock) await releaseDistributedCronLock(lockDb, 'cron-3-cleanup', cronLock);
     }
-  });
+  }, { timezone: 'Europe/Moscow' });
 
-  // Job 4: Daily 03:00 AM Automatic PostgreSQL Database Backup
+  // Job 4: Single Daily 03:00 AM MSK Automatic PostgreSQL Database Backup
   cron.schedule('0 3 * * *', async () => {
     try {
       const db = await getDb();
       if (db.targetRole === 'mirror') return;
       if (!(await db.ping(2500))) return;
-      const todayKey = new Date().toISOString().slice(0, 10);
-      const cronLock = await acquireDistributedCronLock(db, `cron-4-backup-${todayKey}`, 3600);
+      const mskDateKey = new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(0, 10);
+      const cronLock = await acquireDistributedCronLock(db, `cron-4-backup-${mskDateKey}`, 7200);
       if (!cronLock) return;
-      console.log(`[Cron Job 4] 💾 Automatic daily 03:00 MSK PostgreSQL DB backup initiated...`);
-      await executeDatabaseBackup("Ежедневный регламентный бэкап PostgreSQL в 03:00 МСК");
+      console.log(`[Cron Job 4] 💾 Automatic daily 03:00 MSK PostgreSQL DB backup initiated (${mskDateKey})...`);
+      const res = await executeDatabaseBackup("Ежедневный регламентный бэкап PostgreSQL в 03:00 Мск");
+      if (!res.skippedDuplicate) {
+        const resultText = res.success
+          ? `Успешно отправлен в Telegram (${res.totalRows} строк, ${res.tablesCount} табл.)`
+          : `Ошибка отправки: ${res.error}`;
+        await db.run(
+          'UPDATE cron_jobs SET lastRun = ?, lastResult = ? WHERE id IN (?, ?)',
+          [new Date().toISOString(), resultText, 'cron-4', 'cron-6']
+        ).catch(() => {});
+      }
     } catch (err: any) {
       console.error('[Cron Job 4 Error]:', err.message);
     }
-  });
+  }, { timezone: 'Europe/Moscow' });
 
   // Job 5: Daily 00:00 (Midnight) Past Schedule Locker
   cron.schedule('0 0 * * *', async () => {

@@ -50,6 +50,7 @@ export interface MirrorSyncCycleResult {
 
 let activeSyncPromise: Promise<MirrorSyncCycleResult> | null = null;
 let lastWebhookWakeAt = 0;
+let lastOutboxPruneAt = 0;
 
 export function parseRowTimestampMs(raw: any): number {
   if (raw === null || raw === undefined || raw === '') return 0;
@@ -135,6 +136,8 @@ function normalizeParamForColumn(val: any, colType: string, udtName: string): an
   return val;
 }
 
+const upgradedCaptureFnForDb = new Set<string>();
+
 export async function installOutboxCaptureTriggers(
   db: PgDbAdapter,
   options?: { onlyMissing?: boolean }
@@ -158,12 +161,21 @@ export async function installOutboxCaptureTriggers(
     }
   }
 
-  let fnReady = !onlyMissing;
-  if (onlyMissing) {
+  let fnReady = false;
+  if (onlyMissing && upgradedCaptureFnForDb.has(db.database)) {
     const fnCheck = await db
       .get(`SELECT 1 AS ok FROM pg_proc WHERE proname = 'fn_db_mirror_capture' LIMIT 1`)
       .catch(() => null);
     fnReady = Boolean(fnCheck?.ok);
+  } else if (onlyMissing) {
+    const fnDefRow = await db
+      .get(`SELECT pg_get_functiondef(oid) AS def FROM pg_proc WHERE proname = 'fn_db_mirror_capture' LIMIT 1`)
+      .catch(() => null);
+    const fnDef = String(fnDefRow?.def || '');
+    if (fnDef.includes('protalk_chat_busy') && fnDef.includes('notification_dedup_locks')) {
+      fnReady = true;
+      upgradedCaptureFnForDb.add(db.database);
+    }
   }
 
   if (!fnReady) {
@@ -176,8 +188,13 @@ export async function installOutboxCaptureTriggers(
         v_pk_json JSONB := '{}'::jsonb;
         v_col TEXT;
         v_updated TEXT;
+        v_setting_key TEXT;
       BEGIN
         IF current_setting('app.sync_origin', true) = 'mirror_sync' THEN
+          RETURN COALESCE(NEW, OLD);
+        END IF;
+
+        IF TG_TABLE_NAME IN ('db_mirror_outbox', 'db_mirror_schema_log', 'db_mirror_state', 'notification_dedup_locks', 'triggers_log') THEN
           RETURN COALESCE(NEW, OLD);
         END IF;
 
@@ -188,6 +205,13 @@ export async function installOutboxCaptureTriggers(
           v_row_json := to_jsonb(OLD);
         ELSE
           v_row_json := to_jsonb(NEW);
+        END IF;
+
+        IF TG_TABLE_NAME = 'system_settings' THEN
+          v_setting_key := COALESCE(v_row_json ->> 'key', '');
+          IF v_setting_key ~ '^(rss_item_rw:|rss_ext_active:|rss_rw_cool:|rss_rw_retry_cnt:|protalk_chat_busy:|cron_exec:|mirror_|last_sync_)' THEN
+            RETURN COALESCE(NEW, OLD);
+          END IF;
         END IF;
 
         FOREACH v_col IN ARRAY v_pk_cols LOOP
@@ -226,6 +250,15 @@ export async function installOutboxCaptureTriggers(
       [],
       false
     );
+    upgradedCaptureFnForDb.add(db.database);
+  }
+
+  for (const excludedTbl of EXCLUDED_MIRROR_TABLES) {
+    if (onlyMissing && !existingTriggerTables.has(excludedTbl)) continue;
+    const exclTrg = quoteIdent(`trg_db_mirror_${excludedTbl}`);
+    await db
+      .queryDirect(`DROP TRIGGER IF EXISTS ${exclTrg} ON ${quoteIdent(excludedTbl)}`, [], false)
+      .catch(() => {});
   }
 
   let installed = 0;
@@ -718,6 +751,23 @@ export async function runMirrorSyncCycle(options?: {
       const m2pOutbox = await replayOutboxBatch(mirror, primary, 200);
       const p2mOutbox = await replayOutboxBatch(primary, mirror, 200);
       errors.push(...m2pOutbox.errorMessages, ...p2mOutbox.errorMessages);
+
+      // Hourly self-cleaning of synced/skipped outbox rows (> 24h) to keep table lean
+      if (Date.now() - lastOutboxPruneAt > 60 * 60 * 1000) {
+        lastOutboxPruneAt = Date.now();
+        await Promise.allSettled([
+          primary.run(
+            `DELETE FROM db_mirror_outbox WHERE status IN ('synced', 'skipped') AND created_at < NOW() - INTERVAL '24 hours'`,
+            [],
+            { suppressDdlHook: true }
+          ),
+          mirror.run(
+            `DELETE FROM db_mirror_outbox WHERE status IN ('synced', 'skipped') AND created_at < NOW() - INTERVAL '24 hours'`,
+            [],
+            { suppressDdlHook: true }
+          ),
+        ]);
+      }
 
       const initialFlag = await primary
         .get(`SELECT value FROM db_mirror_state WHERE key = 'initial_bulk_sync_done'`)

@@ -2027,12 +2027,21 @@ export default function CabinetRevisor({
     });
   };
 
+  const isMapViewActive = activeSubTab === 'projects_map' || activeSubTab === 'tasks_map';
+
   return (
-    <div className="space-y-6 animate-fade-in font-sans" id="panel-revisor">
+    <div
+      className={`${
+        isMapViewActive
+          ? 'max-lg:flex-1 max-lg:min-h-0 max-lg:h-full max-lg:flex max-lg:flex-col lg:space-y-6'
+          : 'space-y-6'
+      } animate-fade-in font-sans`}
+      id="panel-revisor"
+    >
 
       {/* ROUTE 1: PROJECTS MAP VIEW */}
       {activeSubTab === 'projects_map' && (
-        <div className="space-y-6 animate-fade-in">
+        <div className="max-lg:flex-1 max-lg:min-h-0 max-lg:h-full max-lg:flex max-lg:flex-col lg:space-y-6 animate-fade-in">
           <CabinetGalaxyView
             company={company}
             mode="projects"
@@ -2940,7 +2949,7 @@ export default function CabinetRevisor({
 
       {/* ROUTE 4: TASKS MAP VIEW */}
       {activeSubTab === 'tasks_map' && (
-        <div className="space-y-6 animate-fade-in">
+        <div className="max-lg:flex-1 max-lg:min-h-0 max-lg:h-full max-lg:flex max-lg:flex-col lg:space-y-6 animate-fade-in">
           <CabinetGalaxyView
             company={company}
             mode="tasks"
@@ -4576,7 +4585,7 @@ export default function CabinetRevisor({
         };
 
         return (
-          <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm p-3 sm:p-6 animate-fade-in font-sans">
+          <div className="fixed inset-0 z-50 overflow-hidden bg-transparent backdrop-blur-md p-0 lg:p-4 flex flex-col animate-fade-in font-sans">
             <CabinetTaskCardsPage
               task={taskDetail}
               onBack={() => {

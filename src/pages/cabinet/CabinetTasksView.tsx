@@ -513,7 +513,7 @@ export default function CabinetTasksView({
   };
 
   return (
-    <div className={viewMode === 'galaxy' ? "relative w-full h-full select-none" : "space-y-6 animate-fade-in"} id="universal-tasks-dashboard">
+    <div className={viewMode === 'galaxy' ? "relative w-full h-full max-lg:flex-1 max-lg:min-h-0 max-lg:flex max-lg:flex-col select-none" : "space-y-6 animate-fade-in"} id="universal-tasks-dashboard">
       
       {/* 1. Mobile-First & Desktop Sticky Header Toolbar */}
       {viewMode !== 'galaxy' && (

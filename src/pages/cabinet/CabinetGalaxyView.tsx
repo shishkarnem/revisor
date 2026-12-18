@@ -14,6 +14,12 @@ import {
   isTaskFromMe as checkTaskFromMeUnified,
   isProjectFromMe as checkProjectFromMeUnified
 } from '../../utils/taskFilters';
+import {
+  useMobileNoScrollViewport,
+  IconInfoModal,
+  IconActionInfoPayload,
+} from '../../components/cabinet/mobile';
+import { GalaxyMobileToolbars } from '../../components/revisor/mobile';
 
 const HUD_NAVIGATION_ITEMS = [
   { id: 'revisor_tasks', name: '🪐 Карта Ревизора', shortName: 'Карта Ревизора', desc: 'Проекты, задачи и чек-листы как звездные системы', icon: Globe },
@@ -191,6 +197,9 @@ export default function CabinetGalaxyView({
   const [editingTaskItem, setEditingTaskItem] = useState<any | null>(null);
   const [showEditTaskModal, setShowEditTaskModal] = useState<boolean>(false);
   const [taskToDelete, setTaskToDelete] = useState<any | null>(null);
+  const [activeIconInfo, setActiveIconInfo] = useState<IconActionInfoPayload | null>(null);
+
+  useMobileNoScrollViewport(true);
 
   // Seed state for randomized orbit positions/angles in 3D space
   const [orbitSeed, setOrbitSeed] = useState(() => Math.random() * 1000);
@@ -672,389 +681,86 @@ export default function CabinetGalaxyView({
   const swayY = Math.cos(waveAngle * 0.8) * 10;
 
   return (
-    <div className="relative w-full min-h-[78vh] h-[78vh] md:h-[84vh] lg:h-[88vh] overflow-hidden select-none transition-all duration-300 bg-transparent border-0 shadow-none" id="galaxy-view-main-container">
-      
-      {/* HUD: TOP UNIFIED TOOLBAR - LEFT (VIEW SWITCHER) & RIGHT (ACTIONS & SEARCH) */}
-      <div className="absolute top-16 sm:top-2 inset-x-2 z-30 flex items-center justify-between pointer-events-auto px-1 sm:px-2 gap-2" id="galaxy-hud-top-bar">
-        {/* LEFT: Back Button + View Mode Switcher */}
-        <div className="flex items-center gap-2">
-          {(zoomLevel === 'galaxy' || mode === 'tasks') && (
-            <button
-              onClick={() => {
-                if (mode === 'tasks') {
-                  if (handleTabClick) handleTabClick('revisor_projects_map');
-                  if (onNavigate) onNavigate('/cabinet/revisor/map');
-                } else {
-                  setZoomLevel('universe');
-                  setSelectedProjectId(null);
-                  setSelectedTaskId(null);
-                  handleResetView('universe');
-                  if (onNavigate) onNavigate('/cabinet/revisor/map');
-                }
-              }}
-              className={`p-1.5 sm:p-2 rounded-xl border transition-all cursor-pointer flex items-center gap-1.5 text-[11px] font-black uppercase ${
-                theme === 'dark'
-                  ? 'border-[#E7C768]/30 bg-zinc-950/80 text-[#E7C768] hover:bg-zinc-900 shadow-md'
-                  : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 shadow-md'
-              }`}
-              title={mode === 'tasks' ? "Вернуться к проектам" : "Назад в каталог проектов"}
-            >
-              <ArrowLeft size={14} />
-              <span className="hidden sm:inline font-sans">{mode === 'tasks' ? 'К проектам' : 'Назад'}</span>
-            </button>
-          )}
-
-          {(zoomLevel === 'universe' || zoomLevel === 'galaxy' || mode === 'tasks') && (
-            <div className={`flex items-center border p-0.5 rounded-xl backdrop-blur-md shadow-md ${
-              theme === 'dark' ? 'bg-zinc-950/80 border-amber-500/30' : 'bg-white border-zinc-200'
-            }`}>
-              <button
-                onClick={() => {
-                  setViewMode?.('galaxy');
-                  if (selectedProjectId) {
-                    if (onNavigate) onNavigate(`/cabinet/revisor/${selectedProjectId}/map`);
-                    else if (handleTabClick) handleTabClick('revisor_tasks_map');
-                  } else {
-                    if (onNavigate) onNavigate('/cabinet/revisor/map');
-                    else if (handleTabClick) handleTabClick('revisor_projects_map');
-                  }
-                }}
-                className={`p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg transition-all cursor-pointer border flex items-center gap-1.5 ${
-                  viewMode === 'galaxy'
-                    ? (theme === 'dark' 
-                        ? 'bg-amber-500/20 text-[#F4EE8E] border-amber-400/50 shadow-[0_0_12px_rgba(231,199,104,0.35)] font-bold' 
-                        : 'bg-amber-100 text-amber-950 border-amber-300 shadow-[0_2px_8px_rgba(180,110,40,0.2)] font-bold')
-                    : (theme === 'dark'
-                        ? 'bg-transparent text-[#F4EE8E] border-transparent hover:bg-amber-400/10'
-                        : 'bg-transparent text-zinc-600 border-transparent hover:text-zinc-950 hover:bg-zinc-100')
-                }`}
-                title="Карта"
-              >
-                <Globe size={14} className={theme === 'dark' ? 'text-[#F4EE8E]' : ''} />
-                <span className="hidden md:inline text-[11px] font-sans">
-                  Карта
-                </span>
-              </button>
-
-              <button
-                onClick={() => {
-                  setViewMode?.('kanban');
-                  const path = selectedProjectId ? `/cabinet/revisor/${selectedProjectId}/kanban` : '/cabinet/revisor/kanban';
-                  window.history.pushState({}, '', path);
-                  if (onNavigate) onNavigate(path);
-                  else if (handleTabClick) handleTabClick(selectedProjectId ? 'revisor_tasks_kanban' : 'revisor_projects_kanban');
-                }}
-                className={`p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg transition-all cursor-pointer border flex items-center gap-1.5 ${
-                  viewMode === 'kanban'
-                    ? (theme === 'dark' 
-                        ? 'bg-amber-500/20 text-[#F4EE8E] border-amber-400/50 shadow-[0_0_12px_rgba(231,199,104,0.35)] font-bold' 
-                        : 'bg-amber-100 text-amber-950 border-amber-300 shadow-[0_2px_8px_rgba(180,110,40,0.2)] font-bold')
-                    : (theme === 'dark'
-                        ? 'bg-transparent text-[#F4EE8E] border-transparent hover:bg-amber-400/10'
-                        : 'bg-transparent text-zinc-600 border-transparent hover:text-zinc-950 hover:bg-zinc-100')
-                }`}
-                title="Канбан"
-              >
-                <LayoutGrid size={14} className={theme === 'dark' ? 'text-[#F4EE8E]' : ''} />
-                <span className="hidden md:inline text-[11px] font-sans">Канбан</span>
-              </button>
-
-              <button
-                onClick={() => {
-                  setViewMode?.('list');
-                  const path = selectedProjectId ? `/cabinet/revisor/${selectedProjectId}/table` : '/cabinet/revisor/table';
-                  window.history.pushState({}, '', path);
-                  if (onNavigate) onNavigate(path);
-                  else if (handleTabClick) handleTabClick(selectedProjectId ? 'revisor_tasks_table' : 'revisor_projects_table');
-                }}
-                className={`p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg transition-all cursor-pointer border flex items-center gap-1.5 ${
-                  viewMode === 'list'
-                    ? (theme === 'dark' 
-                        ? 'bg-amber-500/20 text-[#F4EE8E] border-amber-400/50 shadow-[0_0_12px_rgba(231,199,104,0.35)] font-bold' 
-                        : 'bg-amber-100 text-amber-950 border-amber-300 shadow-[0_2px_8px_rgba(180,110,40,0.2)] font-bold')
-                    : (theme === 'dark'
-                        ? 'bg-transparent text-[#F4EE8E] border-transparent hover:bg-amber-400/10'
-                        : 'bg-transparent text-zinc-600 border-transparent hover:text-zinc-950 hover:bg-zinc-100')
-                }`}
-                title="Таблица"
-              >
-                <List size={14} className={theme === 'dark' ? 'text-[#F4EE8E]' : ''} />
-                <span className="hidden md:inline text-[11px] font-sans">Таблица</span>
-              </button>
-
-              {!selectedProjectId && mode !== 'tasks' && (
-                <button
-                  onClick={() => {
-                    if (onNavigate) onNavigate('/cabinet/revisor/gantt');
-                    else if (handleTabClick) handleTabClick('revisor_gantt');
-                  }}
-                  className={`p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg transition-all cursor-pointer border flex items-center gap-1.5 ${
-                    theme === 'dark'
-                      ? 'bg-transparent text-[#F4EE8E] border-transparent hover:bg-amber-400/10'
-                      : 'bg-transparent text-zinc-600 border-transparent hover:text-zinc-950 hover:bg-zinc-100'
-                  }`}
-                  title="Гант"
-                >
-                  <Calendar size={14} className={theme === 'dark' ? 'text-[#F4EE8E]' : ''} />
-                  <span className="hidden md:inline text-[11px] font-sans">Гант</span>
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* RIGHT: Search + Stats + Filters + Create Button */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
-          {/* Search Input */}
-          <div className={`flex items-center px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-xl border backdrop-blur-md transition-all shadow-md ${
-            theme === 'dark' ? 'bg-zinc-950/80 border-white/10 text-white' : 'bg-white border-zinc-200 text-zinc-800'
-          }`}>
-            <Search size={14} className="text-zinc-950 dark:text-[#F4EE8E] shrink-0 mr-1" />
-            <input
-              type="text"
-              placeholder={zoomLevel === 'galaxy' ? "Поиск задач..." : "Поиск проектов..."}
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              className="bg-transparent text-[11px] outline-none border-0 p-0 focus:ring-0 text-zinc-950 dark:text-[#F4EE8E] placeholder:text-zinc-800 dark:placeholder:text-[#F4EE8E]/80 w-16 sm:w-24 md:w-36 font-bold"
-            />
-          </div>
-
-          {/* Statistics */}
-          <button
-            onClick={() => onOpenStatsModal ? onOpenStatsModal() : setIsStatsModalOpen?.(true)}
-            className={`p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border transition-all cursor-pointer flex items-center gap-1.5 text-[11px] font-bold uppercase relative backdrop-blur-md shadow-md ${
-              theme === 'dark'
-                ? 'border-[#E7C768]/30 bg-zinc-950/80 text-[#E7C768] hover:bg-zinc-900'
-                : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100'
-            }`}
-            title="Статистика"
-          >
-            <Layers size={14} />
-            <span className="hidden lg:inline font-sans text-[11px]">Статистика</span>
-            {totalTasksCount > 0 && (
-              <span className="bg-[#E7C768] text-zinc-950 px-1.5 py-0.2 rounded-full text-[9px] font-black font-mono">
-                {totalTasksCount}
-              </span>
-            )}
-          </button>
-
-          {/* Filters */}
-          <button
-            onClick={() => onOpenFiltersModal ? onOpenFiltersModal() : setIsFiltersModalOpen?.(true)}
-            className={`p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border transition-all cursor-pointer flex items-center gap-1.5 text-sm font-bold relative backdrop-blur-md shadow-md ${
-              theme === 'dark'
-                ? 'border-[#E7C768]/30 bg-zinc-950/80 text-[#E7C768] hover:bg-zinc-900'
-                : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100'
-            }`}
-            title="Фильтры"
-          >
-            <Filter size={15} />
-            <span className="hidden lg:inline font-sans text-sm">Фильтры</span>
-            {activeFiltersCount > 0 && (
-              <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
-            )}
-          </button>
-
-          {/* Unified 3-State Scope Filter Switcher: Мои -> От меня -> Все -> Мои */}
-          <button
-            type="button"
-            onClick={() => {
-              setScopeFilter(prev => prev === 'mine' ? 'from_me' : prev === 'from_me' ? 'all' : 'mine');
-            }}
-            className={`p-1.5 sm:px-3 sm:py-1.5 rounded-xl border transition-all cursor-pointer flex items-center gap-1.5 text-sm font-bold backdrop-blur-md shadow-sm active:scale-95 shrink-0 ${
-              scopeFilter !== 'all'
-                ? theme === 'dark'
-                  ? 'border-amber-400 bg-amber-500/25 text-[#F4EE8E] shadow-[0_0_15px_rgba(244,238,142,0.3)] font-black'
-                  : 'border-amber-500 bg-amber-200 text-amber-950 font-black shadow-md'
-                : theme === 'dark'
-                  ? 'border-[#E7C768]/30 bg-zinc-950/80 text-[#E7C768]/80 hover:bg-zinc-900'
-                  : 'border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-100'
-            }`}
-            title="Переключатель проектов и задач: Мои → От меня → Все (кликните для смены)"
-          >
-            {scopeFilter === 'mine' && (
-              <>
-                <User size={15} className="text-[#F4EE8E] dark:text-[#F4EE8E]" />
-                <span className="font-sans text-sm">Мои</span>
-                <span className="text-[10px] opacity-75 font-mono ml-0.5 px-1 py-0.2 rounded bg-amber-950/20">1/3</span>
-              </>
-            )}
-            {scopeFilter === 'from_me' && (
-              <>
-                <Send size={14} className="text-[#F4EE8E] dark:text-[#F4EE8E]" />
-                <span className="font-sans text-sm">От меня</span>
-                <span className="text-[10px] opacity-75 font-mono ml-0.5 px-1 py-0.2 rounded bg-amber-950/20">2/3</span>
-              </>
-            )}
-            {scopeFilter === 'all' && (
-              <>
-                <Users size={15} />
-                <span className="font-sans text-sm">Все</span>
-                <span className="text-[10px] opacity-75 font-mono ml-0.5 px-1 py-0.2 rounded bg-amber-400/20">3/3</span>
-              </>
-            )}
-          </button>
-
-          {/* Create Button */}
-          <button
-            onClick={() => {
-              if (zoomLevel === 'universe') {
-                if (setShowProjectCardId) {
-                  setShowProjectCardId(null);
-                } else if (onOpenCreateModal) {
-                  onOpenCreateModal();
-                }
-              } else {
-                if (onOpenCreateModal) {
-                  onOpenCreateModal();
-                } else if (setShowQuickTaskModal) {
-                  setShowQuickTaskModal(true);
-                }
-              }
-            }}
-            className={`p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border transition-all cursor-pointer flex items-center gap-1.5 text-[11px] font-extrabold uppercase shadow-md ${
-              theme === 'dark'
-                ? 'border-[#E7C768] bg-[#2D1F10] text-[#E7C768] shadow-[0_0_12px_rgba(231,199,104,0.2)] hover:brightness-110'
-                : 'border-amber-400 bg-amber-100 text-amber-950 shadow-[0_2px_8px_rgba(180,110,40,0.15)] hover:bg-amber-200'
-            }`}
-            title={zoomLevel === 'galaxy' ? 'Задать задачу' : 'Создать проект'}
-          >
-            <Plus size={14} />
-            <span className="hidden sm:inline font-sans text-[11px]">
-              {zoomLevel === 'galaxy' ? '+ Задать задачу' : '+ Создать проект'}
-            </span>
-          </button>
-        </div>
-      </div>
-
-      {/* QUICK ORBIT STATUS FILTER BAR FOR UNIVERSE VIEW (3 SWITCHES: CRITICAL, ACTIVE, COMPLETED) */}
-      {zoomLevel === 'universe' && (
-        <div className="absolute top-28 sm:top-14 inset-x-2 z-30 flex justify-center pointer-events-auto px-1 sm:px-2">
-          <div className={`flex items-center gap-1.5 sm:gap-2 p-1.5 rounded-2xl border backdrop-blur-2xl shadow-2xl ${
-            theme === 'dark' ? 'bg-zinc-950/90 border-amber-500/30' : 'bg-white/95 border-amber-200'
-          }`}>
-            {/* 1. CRITICAL BUTTON */}
-            <button
-              onClick={() => setSelectedStatusFilter(prev => prev === 'critical' ? 'all' : 'critical')}
-              title={`Критические (${orbitGroupedProjects.critical.length})`}
-              className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase transition-all flex items-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap ${
-                selectedStatusFilter === 'critical'
-                  ? 'bg-amber-500 text-slate-950 shadow-[0_0_12px_rgba(245,158,11,0.6)] font-extrabold'
-                  : 'text-zinc-800 dark:text-amber-300/80 hover:text-zinc-900 dark:hover:text-amber-200 hover:bg-zinc-100 dark:hover:bg-white/5'
-              }`}
-            >
-              <Flame size={14} className="text-amber-500 shrink-0" />
-              <span className={selectedStatusFilter === 'critical' ? 'inline' : 'hidden sm:inline'}>
-                Критические
-              </span>
-              <span className={`${selectedStatusFilter === 'critical' ? 'inline-block' : 'hidden sm:inline-block'} bg-gradient-to-r from-[#FFF8B4] via-[#D4AF37] to-[#AA7C11] text-amber-950 px-1.5 py-0.2 rounded-full text-[9px] font-mono font-black border border-amber-300/80 shadow-xs`}>
-                {orbitGroupedProjects.critical.length}
-              </span>
-            </button>
-
-            {/* 2. ACTIVE BUTTON */}
-            <button
-              onClick={() => setSelectedStatusFilter(prev => prev === 'active' ? 'all' : 'active')}
-              title={`В работе (${orbitGroupedProjects.active.length})`}
-              className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase transition-all flex items-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap ${
-                selectedStatusFilter === 'active'
-                  ? 'bg-amber-400 text-slate-950 shadow-[0_0_12px_rgba(245,158,11,0.6)] font-extrabold'
-                  : 'text-zinc-800 dark:text-amber-300/80 hover:text-zinc-900 dark:hover:text-amber-200 hover:bg-zinc-100 dark:hover:bg-white/5'
-              }`}
-            >
-              <Zap size={14} className="text-amber-500 shrink-0" />
-              <span className={selectedStatusFilter === 'active' ? 'inline' : 'hidden sm:inline'}>
-                В работе
-              </span>
-              <span className={`${selectedStatusFilter === 'active' ? 'inline-block' : 'hidden sm:inline-block'} bg-gradient-to-r from-[#FFF8B4] via-[#D4AF37] to-[#AA7C11] text-amber-950 px-1.5 py-0.2 rounded-full text-[9px] font-mono font-black border border-amber-300/80 shadow-xs`}>
-                {orbitGroupedProjects.active.length}
-              </span>
-            </button>
-
-            {/* 3. COMPLETED BUTTON */}
-            <button
-              onClick={() => setSelectedStatusFilter(prev => prev === 'completed' ? 'all' : 'completed')}
-              title={`Завершенные (${orbitGroupedProjects.completed.length})`}
-              className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase transition-all flex items-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap ${
-                selectedStatusFilter === 'completed'
-                  ? 'bg-amber-400 text-slate-950 shadow-[0_0_12px_rgba(245,158,11,0.6)] font-extrabold'
-                  : 'text-zinc-800 dark:text-amber-300/80 hover:text-zinc-900 dark:hover:text-amber-200 hover:bg-zinc-100 dark:hover:bg-white/5'
-              }`}
-            >
-              <CheckCircle2 size={14} className="text-amber-500 shrink-0" />
-              <span className={selectedStatusFilter === 'completed' ? 'inline' : 'hidden sm:inline'}>
-                Завершенные
-              </span>
-              <span className={`${selectedStatusFilter === 'completed' ? 'inline-block' : 'hidden sm:inline-block'} bg-gradient-to-r from-[#FFF8B4] via-[#D4AF37] to-[#AA7C11] text-amber-950 px-1.5 py-0.2 rounded-full text-[9px] font-mono font-black border border-amber-300/80 shadow-xs`}>
-                {orbitGroupedProjects.completed.length}
-              </span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* STATIC UNIVERSE PROJECT CONTROL BAR */}
-      <div className="absolute bottom-20 sm:bottom-2 left-1/2 -translate-x-1/2 z-20 pointer-events-auto">
-        <div className={`flex items-center border p-0.5 rounded-xl shadow-2xl backdrop-blur-md ${
-          theme === 'dark' ? 'bg-zinc-950/90 border-[#E7C768]/30' : 'bg-white/95 border-zinc-200'
-        }`}>
-          {/* Zoom Percentage Label */}
-          <div className="px-2.5 py-1 text-[10px] sm:text-xs font-bold font-mono text-[#E7C768] border-r border-white/10 shrink-0">
-            {Math.round((zoom / getBaseZoom(zoomLevel)) * 100)}%
-          </div>
-
-          <button
-            onClick={(e) => { e.stopPropagation(); setIsPlaying(!isPlaying); }}
-            onMouseDown={(e) => e.stopPropagation()}
-            onTouchStart={(e) => e.stopPropagation()}
-            className={`p-1.5 rounded-lg transition-all cursor-pointer ${
-              isPlaying 
-                ? (theme === 'dark' ? 'text-amber-300' : 'text-amber-600') 
-                : 'text-zinc-400 hover:text-zinc-600'
-            }`}
-            title={isPlaying ? "Пауза орбит" : "Запуск движения"}
-          >
-            {isPlaying ? (
-              <Pause size={13} className="fill-amber-400 text-amber-400" />
-            ) : (
-              <Play size={13} className="fill-zinc-400 text-zinc-400" />
-            )}
-          </button>
-          <button
-            onClick={handleZoomIn}
-            onMouseDown={(e) => e.stopPropagation()}
-            onTouchStart={(e) => e.stopPropagation()}
-            className={`p-1.5 rounded-lg transition-all cursor-pointer ${
-              theme === 'dark' ? 'text-zinc-300 hover:text-white hover:bg-white/5' : 'text-zinc-600 hover:bg-zinc-100'
-            }`}
-            title="Приблизить (+)"
-          >
-            <ZoomIn size={14} />
-          </button>
-          <button
-            onClick={handleZoomOut}
-            onMouseDown={(e) => e.stopPropagation()}
-            onTouchStart={(e) => e.stopPropagation()}
-            className={`p-1.5 rounded-lg transition-all cursor-pointer ${
-              theme === 'dark' ? 'text-zinc-300 hover:text-white hover:bg-white/5' : 'text-zinc-600 hover:bg-zinc-100'
-            }`}
-            title="Отдалить (-)"
-          >
-            <ZoomOut size={14} />
-          </button>
-          <button
-            onClick={handleResetView}
-            onMouseDown={(e) => e.stopPropagation()}
-            onTouchStart={(e) => e.stopPropagation()}
-            className={`p-1.5 rounded-lg transition-all cursor-pointer ${
-              theme === 'dark' ? 'text-zinc-300 hover:text-white hover:bg-white/5' : 'text-zinc-600 hover:bg-zinc-100'
-            }`}
-            title="Сбросить масштаб и вид"
-          >
-            <RotateCcw size={14} />
-          </button>
-        </div>
-      </div>
+    <div
+      className="relative w-full max-lg:flex-1 max-lg:min-h-0 max-lg:h-full lg:h-[84vh] xl:h-[88vh] overflow-hidden overscroll-none select-none transition-all duration-300 bg-transparent border-0 shadow-none"
+      id="galaxy-view-main-container"
+    >
+      {/* COMPACT ICON-ONLY TOP & BOTTOM HUD TOOLBARS WITH LONG-PRESS / RIGHT-CLICK INFO MODALS */}
+      <GalaxyMobileToolbars
+        isLightTheme={theme === 'light'}
+        zoomLevel={zoomLevel}
+        mode={mode}
+        viewMode={viewMode}
+        selectedProjectId={selectedProjectId}
+        searchQuery={searchQuery}
+        setSearchQuery={setSearchQuery}
+        totalTasksCount={totalTasksCount}
+        activeFiltersCount={activeFiltersCount}
+        scopeFilter={scopeFilter}
+        onCycleScopeFilter={() =>
+          setScopeFilter(prev => prev === 'mine' ? 'from_me' : prev === 'from_me' ? 'all' : 'mine')
+        }
+        onSetScopeFilter={setScopeFilter}
+        selectedStatusFilter={selectedStatusFilter}
+        onSetStatusFilter={setSelectedStatusFilter}
+        orbitCounts={{
+          critical: orbitGroupedProjects.critical.length,
+          active: orbitGroupedProjects.active.length,
+          completed: orbitGroupedProjects.completed.length,
+        }}
+        zoomPercent={Math.round((zoom / getBaseZoom(zoomLevel)) * 100)}
+        isPlaying={isPlaying}
+        onTogglePlay={() => setIsPlaying(!isPlaying)}
+        onZoomIn={() => handleZoomIn()}
+        onZoomOut={() => handleZoomOut()}
+        onResetView={() => handleResetView()}
+        onBack={() => {
+          if (mode === 'tasks') {
+            if (handleTabClick) handleTabClick('revisor_projects_map');
+            if (onNavigate) onNavigate('/cabinet/revisor/map');
+          } else {
+            setZoomLevel('universe');
+            setSelectedProjectId(null);
+            setSelectedTaskId(null);
+            handleResetView('universe');
+            if (onNavigate) onNavigate('/cabinet/revisor/map');
+          }
+        }}
+        onSwitchViewMode={(target) => {
+          if (target === 'gantt') {
+            if (onNavigate) onNavigate('/cabinet/revisor/gantt');
+            else if (handleTabClick) handleTabClick('revisor_gantt');
+            return;
+          }
+          setViewMode?.(target);
+          const urlSlug = target === 'galaxy' ? 'map' : target === 'kanban' ? 'kanban' : 'table';
+          const path = selectedProjectId ? `/cabinet/revisor/${selectedProjectId}/${urlSlug}` : `/cabinet/revisor/${urlSlug}`;
+          window.history.pushState({}, '', path);
+          if (onNavigate) onNavigate(path);
+          else if (handleTabClick) {
+            const tabSuffix = target === 'galaxy' ? 'map' : target === 'kanban' ? 'kanban' : 'table';
+            handleTabClick(selectedProjectId ? `revisor_tasks_${tabSuffix}` : `revisor_projects_${tabSuffix}`);
+          }
+        }}
+        onOpenStatsModal={() => (onOpenStatsModal ? onOpenStatsModal() : setIsStatsModalOpen?.(true))}
+        onOpenFiltersModal={() => (onOpenFiltersModal ? onOpenFiltersModal() : setIsFiltersModalOpen?.(true))}
+        onOpenCreateModal={() => {
+          if (zoomLevel === 'universe') {
+            if (setShowProjectCardId) {
+              setShowProjectCardId(null);
+            } else if (onOpenCreateModal) {
+              onOpenCreateModal();
+            }
+          } else {
+            if (onOpenCreateModal) {
+              onOpenCreateModal();
+            } else if (setShowQuickTaskModal) {
+              setShowQuickTaskModal(true);
+            }
+          }
+        }}
+        onShowInfo={setActiveIconInfo}
+      />
 
       {/* 3. MAIN INTERACTIVE MAP CANVAS (SVG/DIV GRAPH CONTAINER) */}
       <div 
@@ -1073,10 +779,10 @@ export default function CabinetGalaxyView({
       >
         {/* Ambient Space Fog & Stars background */}
         <div className="absolute inset-0 pointer-events-none opacity-50">
-          <div className="absolute w-1 h-1 bg-white rounded-full top-12 left-1/4 animate-ping" />
+          <div className="absolute w-1 h-1 bg-[#F4EE8E] rounded-full top-12 left-1/4 animate-ping" />
           <div className="absolute w-1 h-1 bg-amber-300 rounded-full top-1/4 left-3/4 animate-pulse" />
-          <div className="absolute w-1 h-1 bg-violet-400 rounded-full top-2/3 left-1/3 animate-pulse" />
-          <div className="absolute w-1 h-1 bg-teal-300 rounded-full top-3/4 left-4/5 animate-pulse" />
+          <div className="absolute w-1 h-1 bg-amber-200 rounded-full top-2/3 left-1/3 animate-pulse" />
+          <div className="absolute w-1 h-1 bg-[#E7C768] rounded-full top-3/4 left-4/5 animate-pulse" />
           <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(217,119,6,0.02),transparent_70%)]" />
         </div>
 
@@ -1243,7 +949,7 @@ export default function CabinetGalaxyView({
                 const rotAngle = universeRotations[tier];
                 const isLayerVisible = selectedStatusFilter === 'all' || selectedStatusFilter === tier;
 
-                if (!isLayerVisible && selectedStatusFilter !== 'all') return null;
+                if (!isLayerVisible) return null;
 
                 return projectsInTier.map((proj, idx) => {
                   const totalCount = projectsInTier.length;
@@ -1948,39 +1654,41 @@ export default function CabinetGalaxyView({
 
           return (
             <>
-              {/* Backdrop layer with blur */}
+              {/* Backdrop layer with transparent blur */}
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 onClick={() => { setSelectedTaskId(null); setShowLinkEditor(false); }}
-                className="fixed inset-0 bg-black/40 backdrop-blur-sm z-35"
+                className="fixed inset-0 bg-transparent backdrop-blur-sm z-35"
               />
 
               <motion.div
                 initial={{ x: 320, opacity: 0 }}
                 animate={{ x: 0, opacity: 1 }}
                 exit={{ x: 320, opacity: 0 }}
-                className={`absolute top-0 right-0 bottom-0 w-full sm:w-85 border-l p-5 z-40 overflow-y-auto shadow-[0_0_50px_rgba(0,0,0,0.8)] flex flex-col justify-between font-sans transition-all duration-300 ${
+                className={`absolute top-0 right-0 bottom-0 w-full sm:w-85 border-l p-5 z-40 overflow-y-auto flex flex-col justify-between font-sans transition-all duration-300 ${
                   theme === 'dark'
-                    ? 'bg-zinc-950/60 backdrop-blur-2xl border-amber-500/30 text-white'
-                    : 'bg-white/80 backdrop-blur-2xl border-amber-300/50 text-zinc-800'
+                    ? 'bg-[#140A01]/65 backdrop-blur-2xl border-[#E7C768]/35 text-[#F4EE8E] shadow-[0_0_30px_rgba(244,238,142,0.2)]'
+                    : 'bg-[#FFFBF5]/75 backdrop-blur-2xl border-amber-950/25 text-amber-950 shadow-[0_0_25px_rgba(180,130,30,0.18)]'
                 }`}
                 id="galaxy-task-hud-drawer"
               >
                 <div className="space-y-4">
                   
                   {/* Header title & prominent close button */}
-                  <div className="flex items-start justify-between border-b border-zinc-200/50 dark:border-white/10 pb-3">
-                    <div>
-                      <span className={`text-[8px] px-1.5 py-0.5 rounded font-bold tracking-wider ${
+                  <div className={`flex items-start justify-between border-b pb-3 ${theme === 'dark' ? 'border-[#E7C768]/25' : 'border-amber-950/15'}`}>
+                    <div className="min-w-0 pr-2">
+                      <span className={`inline-block text-[14px] px-2.5 py-0.5 rounded-lg font-bold ${
                         task.status === 'completed' 
-                          ? 'bg-amber-400 text-slate-950 shadow-[0_0_8px_rgba(245,158,11,0.5)]' 
-                          : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                          ? 'bg-gradient-to-r from-[#E7C768] to-[#F4EE8E] text-[#1A0F02]' 
+                          : theme === 'dark'
+                            ? 'bg-transparent text-[#F4EE8E] border border-[#E7C768]/45'
+                            : 'bg-transparent text-amber-950 border border-amber-950/30'
                       }`}>
                         {task.status === 'completed' ? '⭐ Верифицировано' : '✦ В работе'}
                       </span>
-                      <h4 className={`text-xs sm:text-sm font-black mt-1.5 leading-tight ${theme === 'dark' ? 'text-amber-100' : 'text-zinc-900'}`}>{task.taskTitle}</h4>
+                      <h4 className={`text-[16px] font-bold mt-2 leading-snug break-words ${theme === 'dark' ? 'text-white' : 'text-amber-950'}`}>{task.taskTitle}</h4>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button 
@@ -1989,22 +1697,30 @@ export default function CabinetGalaxyView({
                           setEditingTaskItem(task);
                           setShowEditTaskModal(true);
                         }}
-                        className="p-1.5 rounded-xl border border-amber-400/40 hover:bg-amber-500/20 text-[#E7C768] cursor-pointer transition-all shadow-xs"
+                        className={`p-2 rounded-xl border cursor-pointer transition-all ${
+                          theme === 'dark'
+                            ? 'border-[#E7C768]/40 text-[#F4EE8E] hover:bg-[#E7C768]/15'
+                            : 'border-amber-950/30 text-amber-950 hover:bg-amber-950/10'
+                        }`}
                         title="Редактировать задачу"
                       >
-                        <Edit3 size={15} />
+                        <Edit3 size={16} />
                       </button>
                       <button 
                         type="button"
                         onClick={() => setTaskToDelete(task)}
-                        className="p-1.5 rounded-xl border border-red-500/40 hover:bg-red-500/20 text-red-400 cursor-pointer transition-all shadow-xs"
+                        className="p-2 rounded-xl border border-red-500/40 hover:bg-red-500/15 text-red-500 cursor-pointer transition-all"
                         title="Удалить задачу"
                       >
-                        <Trash2 size={15} />
+                        <Trash2 size={16} />
                       </button>
                       <button 
                         onClick={() => { setSelectedTaskId(null); setShowLinkEditor(false); }}
-                        className="w-8 h-8 rounded-full bg-amber-500/20 hover:bg-amber-500/40 border border-amber-400/50 text-amber-300 hover:text-white font-black text-lg flex items-center justify-center transition-all cursor-pointer shrink-0 shadow-lg"
+                        className={`w-9 h-9 rounded-full border font-bold text-base flex items-center justify-center transition-all cursor-pointer shrink-0 ${
+                          theme === 'dark'
+                            ? 'bg-transparent border-[#E7C768]/50 text-[#F4EE8E] hover:bg-[#E7C768]/20'
+                            : 'bg-transparent border-amber-950/35 text-amber-950 hover:bg-amber-950/10'
+                        }`}
                         title="Закрыть"
                       >
                         ✕
@@ -2014,68 +1730,67 @@ export default function CabinetGalaxyView({
 
                 {/* Executor & Author HUD Block */}
                 <div className={`p-3 rounded-xl border space-y-2.5 ${
-                  theme === 'dark' ? 'bg-zinc-900/60 border-white/5' : 'bg-zinc-50 border-zinc-200'
+                  theme === 'dark' ? 'bg-[#1A0F02]/45 border-[#E7C768]/30' : 'bg-[#FFFBF5]/60 border-amber-950/20'
                 }`}>
-                  <div className="flex items-center gap-2">
-                    <div className={`w-8 h-8 rounded-full border flex items-center justify-center font-bold text-xs shrink-0 ${
-                      theme === 'dark' ? 'bg-slate-800 border-white/10 text-white' : 'bg-zinc-200 border-zinc-300 text-zinc-700'
+                  <div className="flex items-center gap-2.5">
+                    <div className={`w-9 h-9 rounded-full border flex items-center justify-center font-bold text-[14px] shrink-0 ${
+                      theme === 'dark' ? 'bg-transparent border-[#E7C768]/45 text-[#F4EE8E]' : 'bg-transparent border-amber-950/30 text-amber-950'
                     }`}>
                       {task.executorName.charAt(0)}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className={`font-bold text-xs truncate ${theme === 'dark' ? 'text-white' : 'text-zinc-800'}`}>👤 Кому: {task.executorName}</div>
-                      <div className={`text-[10px] ${theme === 'dark' ? 'text-slate-400' : 'text-zinc-500'}`}>{task.executorRole}</div>
+                      <div className={`font-bold text-[14px] truncate ${theme === 'dark' ? 'text-white' : 'text-amber-950'}`}>👤 Кому: {task.executorName}</div>
+                      <div className={`text-[14px] truncate ${theme === 'dark' ? 'text-[#E7C768]/85' : 'text-amber-900'}`}>{task.executorRole}</div>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5 text-[11px] pt-1 border-t border-zinc-200/40 dark:border-white/5">
-                    <span className="text-[#E7C768] font-bold">📌 Постановщик:</span>
-                    <span className={`font-semibold ${theme === 'dark' ? 'text-white' : 'text-zinc-800'}`}>
+                  <div className={`flex items-center gap-1.5 text-[14px] pt-1.5 border-t ${theme === 'dark' ? 'border-[#E7C768]/20' : 'border-amber-950/15'}`}>
+                    <span className={theme === 'dark' ? 'text-[#E7C768] font-bold' : 'text-amber-900 font-bold'}>📌 Постановщик:</span>
+                    <span className={`font-semibold ${theme === 'dark' ? 'text-white' : 'text-amber-950'}`}>
                       {task.author_name || 'Руководитель'}
                     </span>
                   </div>
 
-                  <div className={`grid grid-cols-2 gap-2 text-[10px] font-mono ${theme === 'dark' ? 'text-slate-400' : 'text-zinc-500'}`}>
-                    <span className="flex items-center gap-1"><Clock size={10} /> {task.deadlineDays} дней</span>
-                    <span className={`text-right uppercase font-bold ${theme === 'dark' ? 'text-amber-200' : 'text-amber-700'}`}>
-                      {task.priority === 'high' ? '🔴 Важно' : task.priority === 'medium' ? '🟡 Средне' : '🟢 Низко'}
+                  <div className={`grid grid-cols-2 gap-2 text-[14px] font-mono ${theme === 'dark' ? 'text-[#F4EE8E]/90' : 'text-amber-950'}`}>
+                    <span className="flex items-center gap-1"><Clock size={14} /> {task.deadlineDays} дней</span>
+                    <span className={`text-right font-bold ${theme === 'dark' ? 'text-[#F4EE8E]' : 'text-amber-950'}`}>
+                      {task.priority === 'high' ? '🔴 Важно' : task.priority === 'medium' ? '🟡 Средне' : '○ Низко'}
                     </span>
                   </div>
                 </div>
 
                 {/* Synopsis */}
                 {task.description && (
-                  <div className="space-y-0.5">
-                    <span className="text-[8px] uppercase tracking-wider font-bold text-slate-500">Синопсис задачи</span>
-                    <p className={`text-[11px] leading-relaxed ${theme === 'dark' ? 'text-slate-300' : 'text-zinc-600'}`}>{task.description}</p>
+                  <div className="space-y-1">
+                    <span className={`text-[14px] font-bold ${theme === 'dark' ? 'text-[#E7C768]' : 'text-amber-900'}`}>Синопсис задачи</span>
+                    <p className={`text-[14px] leading-relaxed ${theme === 'dark' ? 'text-white/90' : 'text-amber-950'}`}>{task.description}</p>
                   </div>
                 )}
 
-
                 {/* Graph Link/Dependency editor */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[8px] uppercase tracking-wider font-bold text-slate-500">Связи графа задачи</span>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={`text-[14px] font-bold ${theme === 'dark' ? 'text-[#E7C768]' : 'text-amber-900'}`}>Связи графа задачи</span>
                     <button
                       onClick={() => {
                         setLinkSourceTaskId(task.id);
                         setLinkTargetTaskId(task.dependentOnTaskId || '');
                         setShowLinkEditor(!showLinkEditor);
                       }}
-                      className="text-[8px] text-amber-500 hover:text-amber-400 font-bold flex items-center gap-0.5 cursor-pointer"
+                      className={`text-[14px] font-bold flex items-center gap-1 cursor-pointer ${theme === 'dark' ? 'text-[#F4EE8E] hover:text-white' : 'text-amber-900 hover:text-amber-950'}`}
                     >
-                      <Link size={8} />
+                      <Link size={14} />
                       <span>{task.dependentOnTaskId ? 'Сменить связь' : 'Добавить связь'}</span>
                     </button>
                   </div>
 
                   {task.dependentOnTaskId && dependencyTask ? (
-                    <div className={`p-2.5 rounded-xl border flex items-center justify-between ${
-                      theme === 'dark' ? 'bg-amber-950/20 border-amber-500/20' : 'bg-[#FAF5EA] border-[#E7C768]/30'
+                    <div className={`p-3 rounded-xl border flex items-center justify-between ${
+                      theme === 'dark' ? 'bg-[#1A0F02]/45 border-[#E7C768]/30' : 'bg-[#FFFBF5]/60 border-amber-950/20'
                     }`}>
-                      <div className="space-y-0.5">
-                        <span className="text-[7px] text-amber-700 dark:text-amber-400 uppercase font-bold">Зависит от созвездия:</span>
-                        <div className={`text-[9px] font-bold truncate max-w-[160px] ${theme === 'dark' ? 'text-slate-100' : 'text-zinc-800'}`}>
+                      <div className="space-y-0.5 min-w-0 pr-2">
+                        <span className={`text-[14px] font-bold ${theme === 'dark' ? 'text-[#E7C768]' : 'text-amber-900'}`}>Зависит от созвездия:</span>
+                        <div className={`text-[14px] font-bold truncate ${theme === 'dark' ? 'text-white' : 'text-amber-950'}`}>
                           {dependencyTask.taskTitle}
                         </div>
                       </div>
@@ -2089,26 +1804,26 @@ export default function CabinetGalaxyView({
                             };
                           }));
                         }}
-                        className="p-1 hover:bg-slate-800 text-rose-400 hover:text-rose-300 rounded transition-all cursor-pointer"
+                        className="p-1.5 hover:bg-red-500/15 text-red-500 rounded-lg transition-all cursor-pointer"
                       >
-                        <Trash2 size={10} />
+                        <Trash2 size={14} />
                       </button>
                     </div>
                   ) : (
-                    <p className="text-[9px] text-zinc-500 italic">Связи с другими звездными системами не установлены</p>
+                    <p className={`text-[14px] italic ${theme === 'dark' ? 'text-[#E7C768]/75' : 'text-amber-900/80'}`}>Связи с другими звездными системами не установлены</p>
                   )}
 
                   {/* Link Editor Form */}
                   {showLinkEditor && linkSourceTaskId === task.id && (
-                    <form onSubmit={handleAssignDependency} className={`p-2 rounded-lg border space-y-2 animate-fade-in ${
-                      theme === 'dark' ? 'bg-zinc-900 border-white/5' : 'bg-zinc-50 border-zinc-200'
+                    <form onSubmit={handleAssignDependency} className={`p-2.5 rounded-xl border space-y-2 animate-fade-in ${
+                      theme === 'dark' ? 'bg-[#1A0F02]/55 border-[#E7C768]/30' : 'bg-[#FFFBF5]/65 border-amber-950/25'
                     }`}>
                       <div>
                         <select
                           value={linkTargetTaskId}
                           onChange={e => setLinkTargetTaskId(e.target.value)}
-                          className={`w-full p-1 rounded text-[9px] outline-none ${
-                            theme === 'dark' ? 'bg-zinc-950 text-slate-200 border border-white/5' : 'bg-white text-zinc-800 border border-zinc-200'
+                          className={`w-full p-2 rounded-lg text-[14px] outline-none border ${
+                            theme === 'dark' ? 'bg-[#1A0F02]/70 text-white border-[#E7C768]/35' : 'bg-[#FFFBF5]/85 text-amber-950 border-amber-950/25'
                           }`}
                           required
                         >
@@ -2122,19 +1837,19 @@ export default function CabinetGalaxyView({
                           }
                         </select>
                       </div>
-                      <div className="flex justify-end gap-1">
+                      <div className="flex justify-end gap-2">
                         <button
                           type="button"
                           onClick={() => setShowLinkEditor(false)}
-                          className={`px-2 py-0.5 rounded text-[8px] cursor-pointer ${
-                            theme === 'dark' ? 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300' : 'bg-zinc-200 hover:bg-zinc-300 text-zinc-700'
+                          className={`px-3 py-1 rounded-lg text-[14px] border cursor-pointer ${
+                            theme === 'dark' ? 'border-[#E7C768]/35 text-[#F4EE8E]' : 'border-amber-950/25 text-amber-950'
                           }`}
                         >
                           Отмена
                         </button>
                         <button
                           type="submit"
-                          className="px-2 py-0.5 rounded bg-amber-500 text-[8px] text-slate-950 font-bold cursor-pointer"
+                          className="px-3 py-1 rounded-lg bg-gradient-to-r from-[#E7C768] to-[#F4EE8E] text-[14px] text-[#1A0F02] font-bold cursor-pointer"
                         >
                           Связать
                         </button>
@@ -2144,38 +1859,38 @@ export default function CabinetGalaxyView({
                 </div>
 
                 {/* Checklist (Moons details) */}
-                <div className={`space-y-1.5 pt-2 border-t ${theme === 'dark' ? 'border-white/5' : 'border-zinc-200'}`}>
-                  <div className={`flex items-center justify-between text-[9px] uppercase tracking-wider font-mono ${
-                    theme === 'dark' ? 'text-slate-400' : 'text-zinc-500'
+                <div className={`space-y-2 pt-2 border-t ${theme === 'dark' ? 'border-[#E7C768]/20' : 'border-amber-950/15'}`}>
+                  <div className={`flex items-center justify-between text-[14px] font-mono ${
+                    theme === 'dark' ? 'text-[#E7C768]' : 'text-amber-950'
                   }`}>
                     <span>Чек-лист</span>
                     <span className="font-bold">{progress}%</span>
                   </div>
                   
-                  <div className={`w-full h-1.5 rounded-full overflow-hidden ${theme === 'dark' ? 'bg-slate-800' : 'bg-zinc-200'}`}>
+                  <div className={`w-full h-1.5 rounded-full overflow-hidden ${theme === 'dark' ? 'bg-[#E7C768]/20' : 'bg-amber-950/15'}`}>
                     <div 
-                      className="h-full rounded-full bg-gradient-to-r from-amber-400 to-amber-500"
+                      className="h-full rounded-full bg-gradient-to-r from-[#E7C768] to-[#F4EE8E]"
                       style={{ width: `${progress}%` }}
                     />
                   </div>
 
-                  <div className="space-y-1 max-h-[140px] overflow-y-auto scrollbar-thin">
+                  <div className="space-y-1.5 max-h-[160px] overflow-y-auto scrollbar-thin">
                     {task.checklist.map((item) => (
                       <button
                         key={item.id}
                         onClick={() => handleToggleCheckItem(task.id, item.id)}
-                        className={`w-full flex items-start gap-2 text-left text-[11px] transition-colors cursor-pointer p-1 rounded-lg ${
+                        className={`w-full flex items-start gap-2 text-left text-[14px] transition-colors cursor-pointer p-1.5 rounded-lg ${
                           theme === 'dark'
-                            ? 'text-slate-300 hover:bg-white/5'
-                            : 'text-zinc-600 hover:bg-zinc-100'
+                            ? 'text-white/95 hover:bg-[#E7C768]/10'
+                            : 'text-amber-950 hover:bg-amber-950/10'
                         }`}
                       >
                         {item.done ? (
-                          <CheckCircle2 size={11} className="text-emerald-500 shrink-0 mt-0.5" />
+                          <CheckCircle2 size={16} className={theme === 'dark' ? 'text-[#F4EE8E] shrink-0 mt-0.5' : 'text-amber-900 shrink-0 mt-0.5'} />
                         ) : (
-                          <div className="w-3 h-3 rounded-full shrink-0 mt-0.5 border-2 border-amber-500" />
+                          <div className={`w-4 h-4 rounded-full shrink-0 mt-0.5 border-2 ${theme === 'dark' ? 'border-[#E7C768]' : 'border-amber-900'}`} />
                         )}
-                        <span className={item.done ? 'line-through text-slate-500' : ''}>
+                        <span className={item.done ? 'line-through opacity-60' : ''}>
                           {item.text}
                         </span>
                       </button>
@@ -2186,21 +1901,25 @@ export default function CabinetGalaxyView({
               </div>
 
               {/* Action buttons footer */}
-              <div className={`pt-3 border-t space-y-2 ${theme === 'dark' ? 'border-white/5' : 'border-zinc-200'}`}>
+              <div className={`pt-3 border-t space-y-2 ${theme === 'dark' ? 'border-amber-400/20' : 'border-amber-900/20'}`}>
                 {task.status !== 'completed' ? (
                   <button
                     onClick={() => {
                       setSelectedTaskId(null);
                       startVerificationProcess(task);
                     }}
-                    className="w-full py-2 rounded-xl bg-gradient-to-r from-amber-500 via-amber-300 to-amber-500 text-slate-950 font-black text-xs flex items-center justify-center gap-1 hover:brightness-110 cursor-pointer active:scale-95 transition-all"
+                    className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#FFF8B4] via-[#D4AF37] to-[#AA7C11] text-amber-950 font-bold text-[14px] flex items-center justify-center gap-1.5 hover:brightness-110 cursor-pointer active:scale-95 transition-all"
                   >
-                    <Sparkles size={11} />
+                    <Sparkles size={15} />
                     <span>Сдать через ИИ Ревизора</span>
                   </button>
                 ) : (
-                  <div className="flex items-center gap-1 bg-emerald-500/10 border border-emerald-500/20 p-2 rounded-lg text-emerald-400 text-[10px]">
-                    <ShieldCheck size={12} className="shrink-0" />
+                  <div className={`flex items-center gap-1.5 border p-2.5 rounded-xl text-[14px] font-semibold ${
+                    theme === 'dark'
+                      ? 'bg-amber-400/15 border-amber-400/40 text-[#F4EE8E]'
+                      : 'bg-amber-200/60 border-amber-800/35 text-amber-950'
+                  }`}>
+                    <ShieldCheck size={16} className="shrink-0" />
                     <span>Верифицировано ИИ ({task.score} баллов)</span>
                   </div>
                 )}
@@ -2220,43 +1939,59 @@ export default function CabinetGalaxyView({
             animate={isMobileScreen ? { y: 0, opacity: 1 } : { x: 0, opacity: 1 }}
             exit={isMobileScreen ? { y: 400, opacity: 0 } : { x: 380, opacity: 0 }}
             transition={{ type: 'spring', stiffness: 300, damping: 28 }}
-            className={`absolute z-50 overflow-y-auto p-5 backdrop-blur-2xl border shadow-2xl flex flex-col justify-between font-sans ${
+            className={`absolute z-50 overflow-y-auto p-5 backdrop-blur-xl border shadow-2xl flex flex-col justify-between font-sans ${
               isMobileScreen
-                ? 'inset-x-0 bottom-0 max-h-[75vh] rounded-t-3xl border-t border-amber-500/30 bg-zinc-950/95 text-white'
-                : 'top-0 right-0 bottom-0 w-full sm:w-96 border-l border-amber-500/20 bg-zinc-950/90 text-white shadow-[0_0_40px_rgba(245,158,11,0.15)]'
+                ? `inset-x-0 bottom-0 max-h-[75dvh] rounded-t-3xl border-t ${
+                    theme === 'dark'
+                      ? 'border-[#E7C768]/50 bg-[#1A0F02]/80 text-white shadow-[0_-10px_30px_rgba(244,238,142,0.2)]'
+                      : 'border-amber-900/40 bg-[#FFFBF5]/85 text-amber-950 shadow-[0_-10px_30px_rgba(140,95,20,0.18)]'
+                  }`
+                : `top-0 right-0 bottom-0 w-full sm:w-96 border-l ${
+                    theme === 'dark'
+                      ? 'border-[#E7C768]/50 bg-[#1A0F02]/75 text-white shadow-[0_0_40px_rgba(244,238,142,0.22)]'
+                      : 'border-amber-900/40 bg-[#FFFBF5]/85 text-amber-950 shadow-[0_0_40px_rgba(140,95,20,0.2)]'
+                  }`
             }`}
             id="plasma-project-details-sidebar"
           >
             {/* Mobile handle indicator */}
             {isMobileScreen && (
-              <div className="w-12 h-1.5 rounded-full bg-zinc-700 mx-auto mb-3 shrink-0" />
+              <div className="w-12 h-1.5 rounded-full bg-amber-500/45 mx-auto mb-3 shrink-0" />
             )}
 
             <div className="space-y-4">
               {/* Header */}
-              <div className="flex items-start justify-between border-b border-white/10 pb-3">
-                <div>
+              <div className={`flex items-start justify-between border-b pb-3 ${
+                theme === 'dark' ? 'border-amber-400/25' : 'border-amber-900/20'
+              }`}>
+                <div className="min-w-0">
                   {(() => {
                     const tier = getProjectOrbitCategory(selectedUniverseProject);
                     return (
-                      <span className={`text-[8px] sm:text-[9px] px-2 py-0.5 rounded font-black tracking-widest uppercase inline-flex items-center gap-1 ${
-                        tier === 'critical'
-                          ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40 shadow-[0_0_10px_rgba(239,68,68,0.3)]'
-                          : tier === 'completed'
-                          ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
-                          : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                      <span className={`text-[14px] px-2.5 py-0.5 rounded-xl font-bold inline-flex items-center gap-1 border ${
+                        theme === 'light'
+                          ? 'bg-amber-200/70 text-amber-950 border-amber-900/35'
+                          : tier === 'critical'
+                            ? 'bg-rose-500/20 text-rose-200 border-rose-400/40'
+                            : 'bg-amber-500/20 text-[#F4EE8E] border-[#E7C768]/45'
                       }`}>
-                        {tier === 'critical' ? '🔴 Внутренняя орбита — Критический' : tier === 'completed' ? '🔵 Внешняя орбита — Завершен' : '🟡 Средняя орбита — В работе'}
+                        {tier === 'critical' ? 'Внутренняя орбита — Критический' : tier === 'completed' ? 'Внешняя орбита — Завершен' : 'Средняя орбита — В работе'}
                       </span>
                     );
                   })()}
-                  <h3 className="text-sm sm:text-base font-black text-white mt-1.5 leading-snug">
+                  <h3 className={`text-base font-bold mt-1.5 leading-snug break-words ${
+                    theme === 'dark' ? 'text-[#F4EE8E]' : 'text-amber-950'
+                  }`}>
                     {selectedUniverseProject.title}
                   </h3>
                 </div>
                 <button
                   onClick={() => setSelectedUniverseProjectId(null)}
-                  className="w-8 h-8 rounded-full bg-amber-500/20 hover:bg-amber-500/40 border border-amber-400/50 text-amber-300 hover:text-white font-black text-lg flex items-center justify-center transition-all cursor-pointer shrink-0 shadow-lg"
+                  className={`min-h-[40px] min-w-[40px] rounded-xl border font-bold text-base flex items-center justify-center transition-all cursor-pointer shrink-0 ${
+                    theme === 'dark'
+                      ? 'bg-amber-500/15 hover:bg-amber-500/30 border-[#E7C768]/50 text-[#F4EE8E]'
+                      : 'bg-amber-200/50 hover:bg-amber-200/80 border-amber-900/35 text-amber-950'
+                  }`}
                   title="Закрыть"
                 >
                   ✕
@@ -2264,17 +1999,23 @@ export default function CabinetGalaxyView({
               </div>
 
               {/* AI Risk Evaluation Box */}
-              <div className="p-3.5 rounded-2xl bg-gradient-to-br from-amber-950/40 via-zinc-900/80 to-zinc-950 border border-amber-500/20 space-y-1.5 relative overflow-hidden shadow-inner">
-                <div className="flex items-center gap-1.5 text-amber-400 text-[10px] uppercase tracking-wider font-extrabold">
-                  <Sparkles size={12} className="text-amber-400" />
-                  <span>Оценка рисков & Анализ ИИ Ревизора</span>
+              <div className={`p-3.5 rounded-2xl border space-y-1.5 ${
+                theme === 'dark'
+                  ? 'bg-[#140A01]/55 border-[#E7C768]/35 text-amber-100'
+                  : 'bg-[#FAF6EC]/80 border-amber-900/25 text-amber-950'
+              }`}>
+                <div className={`flex items-center gap-1.5 text-[14px] font-bold ${
+                  theme === 'dark' ? 'text-[#F4EE8E]' : 'text-amber-950'
+                }`}>
+                  <Sparkles size={15} />
+                  <span>Оценка рисков и анализ ИИ Ревизора</span>
                 </div>
-                <p className="text-xs text-zinc-300 leading-relaxed font-sans">
+                <p className="text-[14px] leading-relaxed font-sans opacity-90">
                   {selectedUniverseProject.evaluation || 'Системный проект с плановой декомпозицией задач и верификацией результатов.'}
                 </p>
                 {selectedUniverseProject.recommendations && (
-                  <div className="pt-2 border-t border-white/5 text-[11px] text-amber-200/90 italic">
-                    💡 {selectedUniverseProject.recommendations}
+                  <div className="pt-2 border-t border-amber-500/20 text-[14px] italic opacity-90">
+                    {selectedUniverseProject.recommendations}
                   </div>
                 )}
               </div>
@@ -2283,64 +2024,80 @@ export default function CabinetGalaxyView({
               {(() => {
                 const metrics = calculateProjectMetrics(selectedUniverseProject);
                 return (
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="p-3 rounded-xl bg-zinc-900/70 border border-white/5 flex flex-col justify-between">
-                      <span className="text-[9px] uppercase font-bold text-zinc-400 tracking-wider">Прогресс</span>
-                      <div className="text-lg font-black text-amber-400 font-mono mt-1">
+                  <div className="grid grid-cols-2 gap-2 text-[14px]">
+                    <div className={`p-3 rounded-xl border flex flex-col justify-between ${
+                      theme === 'dark'
+                        ? 'bg-[#140A01]/55 border-[#E7C768]/30'
+                        : 'bg-[#FAF6EC]/80 border-amber-900/25'
+                    }`}>
+                      <span className="text-[14px] font-bold opacity-80">Прогресс</span>
+                      <div className="text-lg font-bold font-mono mt-1">
                         {metrics.pct}%
                       </div>
-                      <div className="w-full bg-zinc-800 h-1.5 rounded-full overflow-hidden mt-1.5">
-                        <div className="h-full bg-gradient-to-r from-amber-400 to-amber-500" style={{ width: `${metrics.pct}%` }} />
+                      <div className="w-full bg-amber-500/20 h-2 rounded-full overflow-hidden mt-1.5">
+                        <div className="h-full bg-gradient-to-r from-[#D99E41] to-[#F4EE8E]" style={{ width: `${metrics.pct}%` }} />
                       </div>
-                      <span className="text-[9px] text-zinc-500 mt-1 font-mono">{metrics.completed} из {metrics.total} задач</span>
+                      <span className="text-[14px] opacity-80 mt-1 font-mono">{metrics.completed} из {metrics.total}</span>
                     </div>
 
-                    <div className="p-3 rounded-xl bg-zinc-900/70 border border-white/5 flex flex-col justify-between">
-                      <span className="text-[9px] uppercase font-bold text-zinc-400 tracking-wider">ИИ Качество</span>
-                      <div className="text-lg font-black text-emerald-400 font-mono mt-1">
+                    <div className={`p-3 rounded-xl border flex flex-col justify-between ${
+                      theme === 'dark'
+                        ? 'bg-[#140A01]/55 border-[#E7C768]/30'
+                        : 'bg-[#FAF6EC]/80 border-amber-900/25'
+                    }`}>
+                      <span className="text-[14px] font-bold opacity-80">ИИ качество</span>
+                      <div className="text-lg font-bold font-mono mt-1">
                         {metrics.avgScore > 0 ? `${metrics.avgScore}/100` : '—'}
                       </div>
-                      <span className="text-[9px] text-zinc-500 mt-1">Средний балл верификации</span>
+                      <span className="text-[14px] opacity-80 mt-1">Средний балл</span>
                     </div>
                   </div>
                 );
               })()}
 
               {/* Manager & Budget info */}
-              <div className="p-3 rounded-xl bg-zinc-900/50 border border-white/5 text-xs grid grid-cols-2 gap-2 font-mono">
-                <div>
-                  <span className="text-[9px] text-zinc-500 block uppercase font-bold">Руководитель</span>
-                  <span className="text-white font-bold">{selectedUniverseProject.manager || 'ИИ Ревизор'}</span>
+              <div className={`p-3 rounded-xl border text-[14px] grid grid-cols-2 gap-2 ${
+                theme === 'dark'
+                  ? 'bg-[#140A01]/55 border-[#E7C768]/30'
+                  : 'bg-[#FAF6EC]/80 border-amber-900/25'
+              }`}>
+                <div className="min-w-0">
+                  <span className="opacity-75 block font-semibold">Руководитель</span>
+                  <span className="font-bold truncate block">{selectedUniverseProject.manager || 'ИИ Ревизор'}</span>
                 </div>
-                <div>
-                  <span className="text-[9px] text-zinc-500 block uppercase font-bold">Бюджет</span>
-                  <span className="text-amber-300 font-bold">{selectedUniverseProject.budget ? `${selectedUniverseProject.budget.toLocaleString()} ₽` : '150 000 ₽'}</span>
+                <div className="min-w-0">
+                  <span className="opacity-75 block font-semibold">Бюджет</span>
+                  <span className="font-bold">{selectedUniverseProject.budget ? `${selectedUniverseProject.budget.toLocaleString()} ₽` : '150 000 ₽'}</span>
                 </div>
               </div>
 
               {/* Tasks List Breakdown Preview */}
               <div className="space-y-2">
-                <span className="text-[9px] uppercase tracking-wider font-extrabold text-zinc-400 block">
+                <span className="text-[14px] font-bold opacity-85 block">
                   Задачи в проекте ({selectedUniverseProject.tasks.length})
                 </span>
                 <div className="space-y-1.5 max-h-[160px] overflow-y-auto pr-1 scrollbar-thin">
                   {selectedUniverseProject.tasks.map(task => (
                     <div
                       key={task.id}
-                      className="p-2 rounded-xl bg-zinc-900/60 border border-white/5 flex items-center justify-between text-xs"
+                      className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 text-[14px] ${
+                        theme === 'dark'
+                          ? 'bg-[#140A01]/50 border-[#E7C768]/25'
+                          : 'bg-[#FAF6EC]/75 border-amber-900/20'
+                      }`}
                     >
-                      <div className="space-y-0.5 truncate max-w-[200px]">
-                        <div className="text-white font-bold truncate text-[11px]">{task.taskTitle}</div>
-                        <div className="text-[9px] text-zinc-500">{task.executorName}</div>
+                      <div className="space-y-0.5 truncate min-w-0">
+                        <div className="font-bold truncate">{task.taskTitle}</div>
+                        <div className="text-[14px] opacity-75 truncate">{task.executorName}</div>
                       </div>
-                      <span className={`text-[8px] px-1.5 py-0.5 rounded font-black font-mono ${
-                        task.status === 'completed'
-                          ? 'bg-emerald-500/20 text-emerald-300'
-                          : task.status === 'delayed'
-                          ? 'bg-rose-500/20 text-rose-300'
-                          : 'bg-amber-500/20 text-amber-300'
+                      <span className={`text-[14px] px-2 py-0.5 rounded-lg font-bold shrink-0 border ${
+                        task.status === 'delayed' && theme === 'dark'
+                          ? 'bg-rose-500/20 text-rose-200 border-rose-400/35'
+                          : theme === 'light'
+                            ? 'bg-amber-200/70 text-amber-950 border-amber-800/30'
+                            : 'bg-amber-500/20 text-[#F4EE8E] border-[#E7C768]/35'
                       }`}>
-                        {task.status === 'completed' ? '✓ Готово' : task.status === 'delayed' ? '⚠ Просрочено' : 'В работе'}
+                        {task.status === 'completed' ? 'Готово' : task.status === 'delayed' ? 'Срыв' : 'В работе'}
                       </span>
                     </div>
                   ))}
@@ -2349,7 +2106,7 @@ export default function CabinetGalaxyView({
             </div>
 
             {/* Primary Action Button */}
-            <div className="pt-4 border-t border-white/10 mt-3">
+            <div className="pt-4 border-t border-amber-500/20 mt-3">
               <button
                 onClick={() => {
                   if (selectedUniverseProject) {
@@ -2362,11 +2119,11 @@ export default function CabinetGalaxyView({
                     if (onNavigate) onNavigate(`/cabinet/revisor/${projId}/map`);
                   }
                 }}
-                className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-300 to-amber-500 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 hover:brightness-110 shadow-[0_0_25px_rgba(245,158,11,0.4)] active:scale-95 transition-all cursor-pointer"
+                className="w-full min-h-[46px] py-3 px-4 rounded-2xl bg-gradient-to-r from-[#FFF8B4] via-[#D4AF37] to-[#AA7C11] text-amber-950 font-bold text-[14px] flex items-center justify-center gap-2 hover:brightness-110 active:scale-95 transition-all cursor-pointer"
               >
-                <Globe size={16} className="animate-spin-slow" />
-                <span>🪐 Открыть карту задач проекта</span>
-                <ChevronRight size={16} />
+                <Globe size={18} />
+                <span>Открыть карту задач проекта</span>
+                <ChevronRight size={18} />
               </button>
             </div>
           </motion.div>
@@ -2376,32 +2133,40 @@ export default function CabinetGalaxyView({
       {/* INTERNAL PROJECT INFO & EDITOR MODAL (Triggered when clicking central core) */}
       <AnimatePresence>
         {showInternalProjectModal && selectedProject && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-300">
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-transparent backdrop-blur-md animate-in fade-in duration-300"
+            onClick={() => setShowInternalProjectModal(false)}
+          >
             <motion.div
               initial={{ scale: 0.9, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.9, opacity: 0 }}
-              className="bg-zinc-950 border border-amber-500/30 rounded-3xl max-w-2xl w-full p-6 text-white shadow-[0_0_50px_rgba(245,158,11,0.25)] relative overflow-hidden font-sans space-y-5"
+              onClick={(e) => e.stopPropagation()}
+              className={`border rounded-3xl max-w-2xl w-full p-5 sm:p-6 backdrop-blur-xl relative overflow-y-auto max-h-[88dvh] font-sans space-y-5 ${
+                theme === 'dark'
+                  ? 'bg-[#1A0F02]/80 border-[#E7C768]/60 text-white shadow-[0_0_50px_rgba(244,238,142,0.25)]'
+                  : 'bg-[#FFFBF5]/88 border-amber-900/45 text-amber-950 shadow-[0_12px_36px_rgba(140,95,20,0.2)]'
+              }`}
             >
-              {/* Background ambient glow */}
-              <div className="absolute -top-20 -right-20 w-60 h-60 rounded-full bg-amber-500/10 blur-3xl pointer-events-none" />
-
               {/* Modal Header */}
-              <div className="flex items-start justify-between border-b border-white/10 pb-4">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                      🪐 Центр Управления Проектом
-                    </span>
-                    <span className="text-xs font-mono text-zinc-400">ID: {selectedProject.id}</span>
-                  </div>
-                  <h2 className="text-xl sm:text-2xl font-black text-amber-100 leading-tight">
+              <div className="flex items-start justify-between border-b border-amber-500/25 pb-4 gap-3">
+                <div className="space-y-1 min-w-0">
+                  <span className={`text-[14px] font-bold px-2.5 py-0.5 rounded-full border inline-block ${
+                    theme === 'dark'
+                      ? 'bg-amber-500/20 text-[#F4EE8E] border-[#E7C768]/40'
+                      : 'bg-amber-200/70 text-amber-950 border-amber-900/35'
+                  }`}>
+                    Центр управления проектом
+                  </span>
+                  <h2 className={`text-lg sm:text-xl font-bold leading-snug break-words ${
+                    theme === 'dark' ? 'text-[#F4EE8E]' : 'text-amber-950'
+                  }`}>
                     {selectedProject.title}
                   </h2>
                 </div>
                 <button
                   onClick={() => setShowInternalProjectModal(false)}
-                  className="w-9 h-9 rounded-full bg-zinc-900 hover:bg-amber-500/20 border border-white/10 text-zinc-400 hover:text-amber-300 font-bold flex items-center justify-center transition-all cursor-pointer"
+                  className="min-h-[40px] min-w-[40px] rounded-xl border border-amber-500/40 font-bold flex items-center justify-center transition-all cursor-pointer shrink-0"
                 >
                   ✕
                 </button>
@@ -2411,25 +2176,31 @@ export default function CabinetGalaxyView({
               {(() => {
                 const metrics = calculateProjectMetrics(selectedProject);
                 return (
-                  <div className="grid grid-cols-3 gap-3 font-mono">
-                    <div className="p-3.5 rounded-2xl bg-zinc-900/80 border border-amber-500/20">
-                      <span className="text-[9px] uppercase tracking-wider text-zinc-400 font-bold block">Прогресс выполнения</span>
-                      <div className="text-2xl font-black text-amber-400 mt-1">{metrics.pct}%</div>
-                      <div className="w-full bg-zinc-800 h-1.5 rounded-full overflow-hidden mt-2">
-                        <div className="h-full bg-gradient-to-r from-amber-400 to-amber-500" style={{ width: `${metrics.pct}%` }} />
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className={`p-3.5 rounded-2xl border ${
+                      theme === 'dark' ? 'bg-[#140A01]/55 border-[#E7C768]/30' : 'bg-[#FAF6EC]/80 border-amber-900/25'
+                    }`}>
+                      <span className="text-[14px] opacity-80 font-bold block">Прогресс</span>
+                      <div className="text-xl font-bold mt-1">{metrics.pct}%</div>
+                      <div className="w-full bg-amber-500/20 h-1.5 rounded-full overflow-hidden mt-2">
+                        <div className="h-full bg-gradient-to-r from-[#D99E41] to-[#F4EE8E]" style={{ width: `${metrics.pct}%` }} />
                       </div>
                     </div>
-                    <div className="p-3.5 rounded-2xl bg-zinc-900/80 border border-emerald-500/20">
-                      <span className="text-[9px] uppercase tracking-wider text-zinc-400 font-bold block">ИИ Оценка качества</span>
-                      <div className="text-2xl font-black text-emerald-400 mt-1">
+                    <div className={`p-3.5 rounded-2xl border ${
+                      theme === 'dark' ? 'bg-[#140A01]/55 border-[#E7C768]/30' : 'bg-[#FAF6EC]/80 border-amber-900/25'
+                    }`}>
+                      <span className="text-[14px] opacity-80 font-bold block">ИИ оценка</span>
+                      <div className="text-xl font-bold mt-1">
                         {metrics.avgScore > 0 ? `${metrics.avgScore}/100` : '—'}
                       </div>
-                      <span className="text-[9px] text-zinc-500 mt-1 block">Верифицировано ИИ</span>
+                      <span className="text-[14px] opacity-75 mt-1 block">Верификация ИИ</span>
                     </div>
-                    <div className="p-3.5 rounded-2xl bg-zinc-900/80 border border-amber-500/20">
-                      <span className="text-[9px] uppercase tracking-wider text-zinc-400 font-bold block">Всего Задач</span>
-                      <div className="text-2xl font-black text-amber-200 mt-1">{metrics.total}</div>
-                      <span className="text-[9px] text-emerald-400 mt-1 block">{metrics.completed} готово</span>
+                    <div className={`p-3.5 rounded-2xl border ${
+                      theme === 'dark' ? 'bg-[#140A01]/55 border-[#E7C768]/30' : 'bg-[#FAF6EC]/80 border-amber-900/25'
+                    }`}>
+                      <span className="text-[14px] opacity-80 font-bold block">Задач</span>
+                      <div className="text-xl font-bold mt-1">{metrics.total}</div>
+                      <span className="text-[14px] opacity-75 mt-1 block">{metrics.completed} готово</span>
                     </div>
                   </div>
                 );
@@ -2437,38 +2208,47 @@ export default function CabinetGalaxyView({
 
               {/* Details & Info */}
               <div className="space-y-3">
-                <div className="p-4 rounded-2xl bg-zinc-900/60 border border-white/5 space-y-2">
-                  <span className="text-[10px] uppercase tracking-widest font-extrabold text-amber-400 block">Промпт & ТЗ Проекта</span>
-                  <p className="text-xs text-zinc-300 leading-relaxed font-sans">
+                <div className={`p-4 rounded-2xl border space-y-2 ${
+                  theme === 'dark' ? 'bg-[#140A01]/55 border-[#E7C768]/30' : 'bg-[#FAF6EC]/80 border-amber-900/25'
+                }`}>
+                  <span className="text-[14px] font-bold block">Описание и цели проекта</span>
+                  <p className="text-[14px] leading-relaxed opacity-90">
                     {selectedProject.prompt || selectedProject.evaluation || 'Проект сформирован в ИИ Ревизоре для автоматической декомпозиции и контроля орбит задач.'}
                   </p>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 text-xs font-mono">
-                  <div className="p-3 rounded-xl bg-zinc-900/60 border border-white/5">
-                    <span className="text-[9px] text-zinc-500 block uppercase font-bold">Руководитель</span>
-                    <span className="text-white font-bold">{selectedProject.manager || 'ИИ Ревизор'}</span>
+                <div className="grid grid-cols-2 gap-3 text-[14px]">
+                  <div className={`p-3 rounded-xl border ${
+                    theme === 'dark' ? 'bg-[#140A01]/55 border-[#E7C768]/30' : 'bg-[#FAF6EC]/80 border-amber-900/25'
+                  }`}>
+                    <span className="opacity-75 block font-semibold">Руководитель</span>
+                    <span className="font-bold">{selectedProject.manager || 'ИИ Ревизор'}</span>
                   </div>
-                  <div className="p-3 rounded-xl bg-zinc-900/60 border border-white/5">
-                    <span className="text-[9px] text-zinc-500 block uppercase font-bold">Бюджет</span>
-                    <span className="text-amber-300 font-bold">{selectedProject.budget ? `${selectedProject.budget.toLocaleString()} ₽` : '150 000 ₽'}</span>
+                  <div className={`p-3 rounded-xl border ${
+                    theme === 'dark' ? 'bg-[#140A01]/55 border-[#E7C768]/30' : 'bg-[#FAF6EC]/80 border-amber-900/25'
+                  }`}>
+                    <span className="opacity-75 block font-semibold">Бюджет</span>
+                    <span className="font-bold">{selectedProject.budget ? `${selectedProject.budget.toLocaleString()} ₽` : '150 000 ₽'}</span>
                   </div>
                 </div>
               </div>
 
               {/* Tasks Orbit Summary */}
               <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-extrabold uppercase tracking-wider text-zinc-400 text-[10px]">
-                    Задачи на орбите ({selectedProjectTasks.length})
-                  </span>
-                </div>
-                <div className="space-y-1.5 max-h-[140px] overflow-y-auto pr-1 scrollbar-thin">
+                <span className="font-bold text-[14px] opacity-85 block">
+                  Задачи на орбите ({selectedProjectTasks.length})
+                </span>
+                <div className="space-y-1.5 max-h-[150px] overflow-y-auto pr-1 scrollbar-thin">
                   {selectedProjectTasks.map(task => (
-                    <div key={task.id} className="p-2.5 rounded-xl bg-zinc-900/80 border border-white/5 flex items-center justify-between text-xs">
-                      <div className="space-y-0.5 truncate max-w-[320px]">
-                        <div className="text-amber-100 font-bold truncate text-[11px]">{task.taskTitle}</div>
-                        <div className="text-[9px] text-zinc-400">{task.executorName || 'Исполнитель'}</div>
+                    <div
+                      key={task.id}
+                      className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 text-[14px] ${
+                        theme === 'dark' ? 'bg-[#140A01]/50 border-[#E7C768]/25' : 'bg-[#FAF6EC]/80 border-amber-900/20'
+                      }`}
+                    >
+                      <div className="space-y-0.5 truncate min-w-0">
+                        <div className="font-bold truncate">{task.taskTitle}</div>
+                        <div className="text-[14px] opacity-75 truncate">{task.executorName || 'Исполнитель'}</div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
@@ -2477,28 +2257,19 @@ export default function CabinetGalaxyView({
                             setEditingTaskItem(task);
                             setShowEditTaskModal(true);
                           }}
-                          className="p-1 rounded-lg border border-amber-400/40 hover:bg-amber-500/20 text-[#E7C768] cursor-pointer transition-all shadow-xs"
+                          className="p-1.5 rounded-lg border border-amber-500/40 hover:bg-amber-500/20 cursor-pointer transition-all"
                           title="Редактировать задачу"
                         >
-                          <Edit3 size={12} />
+                          <Edit3 size={14} />
                         </button>
                         <button
                           type="button"
                           onClick={() => setTaskToDelete(task)}
-                          className="p-1 rounded-lg border border-red-500/40 hover:bg-red-500/20 text-red-400 cursor-pointer transition-all shadow-xs"
+                          className="p-1.5 rounded-lg border border-red-500/40 hover:bg-red-500/20 text-red-400 cursor-pointer transition-all"
                           title="Удалить задачу"
                         >
-                          <Trash2 size={12} />
+                          <Trash2 size={14} />
                         </button>
-                        <span className={`text-[9px] px-2 py-0.5 rounded font-bold font-mono ${
-                          task.status === 'completed'
-                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                            : task.status === 'delayed'
-                            ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                            : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                        }`}>
-                          {task.status === 'completed' ? '✓ Завершено' : task.status === 'delayed' ? '⚠ Критический риски' : 'В работе'}
-                        </span>
                       </div>
                     </div>
                   ))}
@@ -2506,10 +2277,10 @@ export default function CabinetGalaxyView({
               </div>
 
               {/* Modal Footer Controls */}
-              <div className="pt-3 border-t border-white/10 flex items-center justify-end gap-3">
+              <div className="pt-3 border-t border-amber-500/20 flex items-center justify-end gap-3">
                 <button
                   onClick={() => setShowInternalProjectModal(false)}
-                  className="px-5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 text-xs font-bold transition-all cursor-pointer"
+                  className="min-h-[44px] px-5 py-2 rounded-xl bg-gradient-to-r from-[#FFF8B4] via-[#D4AF37] to-[#AA7C11] text-amber-950 text-[14px] font-bold transition-all cursor-pointer"
                 >
                   Закрыть
                 </button>
@@ -2522,24 +2293,35 @@ export default function CabinetGalaxyView({
       {/* PROJECT STATISTICS & FUNNEL PYRAMID MODAL */}
       <AnimatePresence>
         {(isStatsModalOpen || showStatsPyramidModal) && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-300">
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-transparent backdrop-blur-md animate-in fade-in duration-300"
+            onClick={() => {
+              if (setIsStatsModalOpen) setIsStatsModalOpen(false);
+              setShowStatsPyramidModal(false);
+            }}
+          >
             <motion.div
               initial={{ scale: 0.9, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.9, opacity: 0 }}
-              className="bg-zinc-950 border border-amber-500/30 rounded-3xl max-w-3xl w-full p-6 text-white shadow-[0_0_50px_rgba(245,158,11,0.25)] relative overflow-hidden font-sans space-y-6"
+              onClick={(e) => e.stopPropagation()}
+              className={`border rounded-3xl max-w-3xl w-full p-5 sm:p-6 backdrop-blur-xl relative overflow-y-auto max-h-[88dvh] font-sans space-y-5 ${
+                theme === 'dark'
+                  ? 'bg-[#1A0F02]/80 border-[#E7C768]/60 text-white shadow-[0_0_50px_rgba(244,238,142,0.25)]'
+                  : 'bg-[#FFFBF5]/88 border-amber-900/45 text-amber-950 shadow-[0_12px_36px_rgba(140,95,20,0.2)]'
+              }`}
             >
               {/* Header */}
-              <div className="flex items-start justify-between border-b border-white/10 pb-4">
+              <div className="flex items-start justify-between border-b border-amber-500/25 pb-4 gap-3">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
-                    <BarChart3 size={18} className="text-amber-400" />
-                    <span className="text-[10px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                      Аналитика & Статистика
-                    </span>
+                    <BarChart3 size={18} />
+                    <span className="text-[14px] font-bold">Аналитика и статистика</span>
                   </div>
-                  <h2 className="text-xl sm:text-2xl font-black text-amber-100">
-                    Статистика Проектов и Воронка Пирамиды
+                  <h2 className={`text-lg sm:text-xl font-bold ${
+                    theme === 'dark' ? 'text-[#F4EE8E]' : 'text-amber-950'
+                  }`}>
+                    Статистика проектов и воронка пирамиды
                   </h2>
                 </div>
                 <button
@@ -2547,7 +2329,7 @@ export default function CabinetGalaxyView({
                     if (setIsStatsModalOpen) setIsStatsModalOpen(false);
                     setShowStatsPyramidModal(false);
                   }}
-                  className="w-9 h-9 rounded-full bg-zinc-900 hover:bg-amber-500/20 border border-white/10 text-zinc-400 hover:text-amber-300 font-bold flex items-center justify-center transition-all cursor-pointer"
+                  className="min-h-[40px] min-w-[40px] rounded-xl border border-amber-500/40 font-bold flex items-center justify-center transition-all cursor-pointer shrink-0"
                 >
                   ✕
                 </button>
@@ -2564,96 +2346,80 @@ export default function CabinetGalaxyView({
                 const actPct = Math.round((activeCount / total) * 100);
                 const compPct = Math.round((completedCount / total) * 100);
 
+                const cardBase = theme === 'dark'
+                  ? 'bg-[#140A01]/55 border-[#E7C768]/35 text-white'
+                  : 'bg-[#FAF6EC]/80 border-amber-900/30 text-amber-950';
+
                 return (
-                  <div className="space-y-6">
+                  <div className="space-y-5">
                     {/* 3 Status Cards */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 font-mono">
-                      {/* Critical Block */}
-                      <div className="p-4 rounded-2xl bg-gradient-to-br from-rose-950/40 via-zinc-900 to-zinc-950 border border-rose-500/30 space-y-2 relative overflow-hidden shadow-lg">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] uppercase tracking-wider font-extrabold text-rose-300 flex items-center gap-1.5">
-                            <Flame size={14} className="text-rose-400 animate-pulse" />
-                            Критические
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className={`p-4 rounded-2xl border space-y-1.5 ${cardBase}`}>
+                        <div className="flex items-center justify-between text-[14px] font-bold">
+                          <span className="flex items-center gap-1.5">
+                            <Flame size={16} />
+                            <span>Критические</span>
                           </span>
-                          <span className="text-xs text-rose-400 font-bold">{critPct}%</span>
+                          <span>{critPct}%</span>
                         </div>
-                        <div className="text-3xl font-black text-rose-200">{criticalCount}</div>
-                        <div className="text-[9px] text-zinc-400 font-sans">Черные дыры (риски и просрочки)</div>
+                        <div className="text-2xl font-bold">{criticalCount}</div>
+                        <div className="text-[14px] opacity-80">Риски и просрочки</div>
                       </div>
 
-                      {/* Active Block */}
-                      <div className="p-4 rounded-2xl bg-gradient-to-br from-amber-950/40 via-zinc-900 to-zinc-950 border border-amber-500/30 space-y-2 relative overflow-hidden shadow-lg">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] uppercase tracking-wider font-extrabold text-amber-300 flex items-center gap-1.5">
-                            <Zap size={14} className="text-amber-400" />
-                            В работе
+                      <div className={`p-4 rounded-2xl border space-y-1.5 ${cardBase}`}>
+                        <div className="flex items-center justify-between text-[14px] font-bold">
+                          <span className="flex items-center gap-1.5">
+                            <Zap size={16} />
+                            <span>В работе</span>
                           </span>
-                          <span className="text-xs text-amber-400 font-bold">{actPct}%</span>
+                          <span>{actPct}%</span>
                         </div>
-                        <div className="text-3xl font-black text-amber-200">{activeCount}</div>
-                        <div className="text-[9px] text-zinc-400 font-sans">Пульсары (активный процесс)</div>
+                        <div className="text-2xl font-bold">{activeCount}</div>
+                        <div className="text-[14px] opacity-80">Активные процессы</div>
                       </div>
 
-                      {/* Completed Block */}
-                      <div className="p-4 rounded-2xl bg-gradient-to-br from-yellow-950/40 via-zinc-900 to-zinc-950 border border-amber-400/40 space-y-2 relative overflow-hidden shadow-lg">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] uppercase tracking-wider font-extrabold text-amber-200 flex items-center gap-1.5">
-                            <CheckCircle2 size={14} className="text-[#F4EE8E]" />
-                            Завершенные
+                      <div className={`p-4 rounded-2xl border space-y-1.5 ${cardBase}`}>
+                        <div className="flex items-center justify-between text-[14px] font-bold">
+                          <span className="flex items-center gap-1.5">
+                            <CheckCircle2 size={16} />
+                            <span>Завершенные</span>
                           </span>
-                          <span className="text-xs text-[#F4EE8E] font-bold">{compPct}%</span>
+                          <span>{compPct}%</span>
                         </div>
-                        <div className="text-3xl font-black text-amber-100">{completedCount}</div>
-                        <div className="text-[9px] text-zinc-400 font-sans">Сверхновые (верифицировано ИИ)</div>
+                        <div className="text-2xl font-bold">{completedCount}</div>
+                        <div className="text-[14px] opacity-80">Приняты ИИ</div>
                       </div>
                     </div>
 
-                    {/* PYRAMID FUNNEL VISUALIZATION (Воронка в виде пирамиды) */}
-                    <div className="p-5 rounded-2xl bg-zinc-900/60 border border-white/10 space-y-4">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-extrabold uppercase tracking-widest text-amber-400 flex items-center gap-2">
-                          <Sparkles size={14} />
-                          Воронка выполнения проектов (Пирамида)
+                    {/* PYRAMID FUNNEL VISUALIZATION */}
+                    <div className={`p-4 sm:p-5 rounded-2xl border space-y-3 ${cardBase}`}>
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-[14px] font-bold flex items-center gap-2">
+                          <Sparkles size={16} />
+                          <span>Воронка выполнения проектов</span>
                         </span>
-                        <span className="text-[10px] text-zinc-400 font-mono">Конверсия орбит</span>
+                        <span className="text-[14px] opacity-80">Конверсия орбит</span>
                       </div>
 
-                      {/* Stacked Funnel Pyramid Trapezoids */}
-                      <div className="flex flex-col items-center space-y-2 py-2">
-                        {/* Level 1: Base - Widest (Total Initial Pool) */}
-                        <div className="w-full max-w-lg h-12 rounded-xl bg-gradient-to-r from-amber-500/30 via-amber-400/40 to-amber-500/30 border border-amber-400/50 flex items-center justify-between px-5 shadow-lg backdrop-blur-md text-xs font-mono font-bold">
-                          <span className="flex items-center gap-2 text-amber-200">
-                            <span className="w-5 h-5 rounded-full bg-amber-400 text-slate-950 flex items-center justify-center font-black text-[10px]">1</span>
-                            <span>Исходный Пул (Все Проекты)</span>
-                          </span>
-                          <span className="text-amber-300 font-extrabold">{total} шт. (100%)</span>
+                      <div className="flex flex-col items-center space-y-2 py-1">
+                        <div className="w-full max-w-lg min-h-[44px] rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-between px-4 py-2 text-[14px] font-bold gap-2">
+                          <span>1. Все проекты</span>
+                          <span>{total} шт. (100%)</span>
                         </div>
 
-                        {/* Level 2: Critical Risks (Черные дыры) */}
-                        <div className="w-[85%] max-w-md h-11 rounded-xl bg-gradient-to-r from-rose-500/20 via-rose-400/30 to-rose-500/20 border border-rose-400/40 flex items-center justify-between px-5 shadow-lg backdrop-blur-md text-xs font-mono font-bold">
-                          <span className="flex items-center gap-2 text-rose-200">
-                            <span className="w-5 h-5 rounded-full bg-rose-400 text-slate-950 flex items-center justify-center font-black text-[10px]">2</span>
-                            <span>Критические (Черные дыры)</span>
-                          </span>
-                          <span className="text-rose-300 font-extrabold">{criticalCount} шт. ({critPct}%)</span>
+                        <div className="w-[88%] max-w-md min-h-[44px] rounded-xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-between px-4 py-2 text-[14px] font-bold gap-2">
+                          <span>2. Критические</span>
+                          <span>{criticalCount} шт. ({critPct}%)</span>
                         </div>
 
-                        {/* Level 3: Active (Пульсары) */}
-                        <div className="w-[70%] max-w-sm h-10 rounded-xl bg-gradient-to-r from-amber-500/20 via-amber-300/30 to-amber-500/20 border border-amber-300/40 flex items-center justify-between px-4 shadow-lg backdrop-blur-md text-[11px] font-mono font-bold">
-                          <span className="flex items-center gap-2 text-amber-100">
-                            <span className="w-4 h-4 rounded-full bg-amber-300 text-slate-950 flex items-center justify-center font-black text-[9px]">3</span>
-                            <span>В работе (Пульсары)</span>
-                          </span>
-                          <span className="text-amber-200 font-extrabold">{activeCount} шт. ({actPct}%)</span>
+                        <div className="w-[76%] max-w-sm min-h-[44px] rounded-xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-between px-4 py-2 text-[14px] font-bold gap-2">
+                          <span>3. В работе</span>
+                          <span>{activeCount} шт. ({actPct}%)</span>
                         </div>
 
-                        {/* Level 4: Apex - Narrowest (Completed Supernovas) */}
-                        <div className="w-[52%] max-w-xs h-10 rounded-xl bg-gradient-to-r from-yellow-500/30 via-amber-400/40 to-yellow-500/30 border border-amber-300/60 flex items-center justify-between px-4 shadow-xl backdrop-blur-md text-[11px] font-mono font-bold">
-                          <span className="flex items-center gap-2 text-amber-100">
-                            <span className="w-4 h-4 rounded-full bg-amber-400 text-slate-950 flex items-center justify-center font-black text-[9px]">4</span>
-                            <span>Завершенные (Сверхновые)</span>
-                          </span>
-                          <span className="text-amber-200 font-extrabold">{completedCount} шт. ({compPct}%)</span>
+                        <div className="w-[64%] max-w-xs min-h-[44px] rounded-xl bg-amber-500/20 border border-amber-500/45 flex items-center justify-between px-4 py-2 text-[14px] font-bold gap-2">
+                          <span>4. Завершенные</span>
+                          <span>{completedCount} шт. ({compPct}%)</span>
                         </div>
                       </div>
                     </div>
@@ -2662,13 +2428,13 @@ export default function CabinetGalaxyView({
               })()}
 
               {/* Close Footer */}
-              <div className="pt-3 border-t border-white/10 flex items-center justify-end">
+              <div className="pt-3 border-t border-amber-500/20 flex items-center justify-end">
                 <button
                   onClick={() => {
                     if (setIsStatsModalOpen) setIsStatsModalOpen(false);
                     setShowStatsPyramidModal(false);
                   }}
-                  className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 via-amber-300 to-amber-500 text-slate-950 text-xs font-black uppercase tracking-wider hover:brightness-110 transition-all cursor-pointer"
+                  className="min-h-[44px] px-6 py-2 rounded-xl bg-gradient-to-r from-[#FFF8B4] via-[#D4AF37] to-[#AA7C11] text-amber-950 text-[14px] font-bold hover:brightness-110 transition-all cursor-pointer"
                 >
                   Закрыть
                 </button>
@@ -2677,6 +2443,13 @@ export default function CabinetGalaxyView({
           </div>
         )}
       </AnimatePresence>
+
+      {/* TRANSPARENT LONG-PRESS / RIGHT-CLICK ICON INFO MODAL */}
+      <IconInfoModal
+        info={activeIconInfo}
+        isLightTheme={theme === 'light'}
+        onClose={() => setActiveIconInfo(null)}
+      />
 
     </div>
   );

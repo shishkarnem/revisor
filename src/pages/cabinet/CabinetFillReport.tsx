@@ -24,6 +24,17 @@ import { useCascadeCheckStore } from '../../store/useCascadeCheckStore';
 import { AiLoadingOverlay } from '../../components/common/AiLoadingOverlay';
 import { getAcceptedPlanForNextReport, MatchedPlanGroup } from '../../utils/planMatching';
 import { FileUploadService } from '../../services/FileUploadService';
+import {
+  IconActionInfoPayload,
+  IconInfoModal,
+  isEditableElementFocused,
+  useMobileNoScrollViewport,
+} from '../../components/cabinet/mobile';
+import {
+  RaportFillingTopBar,
+  RaportListModals,
+  RaportListTopBar,
+} from '../../components/raport/mobile';
 
 
 interface CabinetFillReportProps {
@@ -99,6 +110,22 @@ export default function CabinetFillReport({
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
     return () => observer.disconnect();
   }, []);
+
+  useMobileNoScrollViewport(true);
+
+  const [isCompactViewport, setIsCompactViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false
+  );
+
+  useEffect(() => {
+    const onResize = () => setIsCompactViewport(window.innerWidth < 640);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const [isSearchModalOpen, setIsSearchModalOpen] = useState<boolean>(false);
+  const [isStatusReviewModalOpen, setIsStatusReviewModalOpen] = useState<boolean>(false);
+  const [activeIconInfo, setActiveIconInfo] = useState<IconActionInfoPayload | null>(null);
 
   // URL parsing helper for dynamic report ID (/cabinet/raport123456789 or /cabinet/raport/123456789 or ?reportId=...)
   const getReportIdFromUrl = React.useCallback((): string | null => {
@@ -2674,465 +2701,117 @@ ${authorDutiesText}`;
   return (
     <div 
       onMouseMove={handleMouseMove}
-      className={`relative min-h-[820px] w-full rounded-3xl overflow-hidden font-sans select-none transition-colors duration-500 bg-transparent border-none shadow-none text-amber-950 dark:text-amber-100`}
+      className="relative max-lg:flex-1 max-lg:min-h-0 max-lg:h-full lg:min-h-[820px] w-full rounded-3xl overflow-hidden flex flex-col font-sans select-none transition-colors duration-500 bg-transparent border-none shadow-none text-amber-950 dark:text-amber-100"
       id="captains-log-main-wrapper"
     >
 
       {/* ========================================================================= */}
-      {/* 1. SELECTION SCREEN (ПРОЗРАЧНАЯ ШАПКА, МОДАЛКА ВЫБОРА И 3D ВЕРТИКАЛЬНАЯ КАРУСЕЛЬ) */}
+      {/* 1. SELECTION SCREEN (КОМПАКТНАЯ ИКОНКА-ПАНЕЛЬ, ПРОЗРАЧНЫЕ МОДАЛКИ И 3D КАРУСЕЛЬ) */}
       {/* ========================================================================= */}
       {!activeReportTemplate && (
-        <div className="relative z-50 px-0 sm:px-6 py-4 sm:py-6 space-y-4 sm:space-y-6 animate-fade-in max-w-5xl mx-auto">
+        <div className="relative z-50 flex-1 min-h-0 h-full flex flex-col px-0 sm:px-6 py-1 sm:py-4 gap-1 sm:gap-3 animate-fade-in max-w-5xl mx-auto w-full overflow-hidden">
           
-          {/* SINGLE COMPACT CONTROL BAR (Выбор сотрудника, Доступно, Сдано, Поиск в одну линию) */}
-          <div className={`mx-3 sm:mx-0 p-2.5 sm:p-3 rounded-2xl border backdrop-blur-md space-y-2 relative z-50 shadow-xl ${
-            isLightTheme ? 'bg-white/95 border-amber-300 shadow-md' : 'bg-zinc-950/95 border-amber-400/40 shadow-[0_0_25px_rgba(244,238,142,0.15)]'
-          }`}>
-            <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 relative z-50">
-              {/* Button "Фильтры" */}
-              <button
-                type="button"
-                onClick={() => setIsEmployeeModalOpen(true)}
-                className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#F4EE8E] via-[#E7C768] to-[#D99E41] text-amber-950 font-black text-xs shadow-md hover:brightness-110 active:scale-98 transition-all cursor-pointer flex items-center justify-center gap-1.5 shrink-0 relative z-50"
-              >
-                <Filter size={15} />
-                <span className="whitespace-nowrap">
-                  Фильтры ({currentUser?.id && selectedEmployeeIds.length === 1 && selectedEmployeeIds[0] === currentUser.id ? 'Свои' : selectedEmployeeIds.length === 0 ? 'Все' : `${selectedEmployeeIds.length} выбр.`})
-                </span>
-                <SlidersHorizontal size={13} className="opacity-80" />
-              </button>
+          <RaportListTopBar
+            isLightTheme={isLightTheme}
+            hasCurrentUser={Boolean(currentUser?.id)}
+            isMyReportsActive={Boolean(currentUser?.id && selectedEmployeeIds.length === 1 && String(selectedEmployeeIds[0]) === String(currentUser.id))}
+            activeEmployeeFilterCount={
+              selectedEmployeeIds.length +
+              (departmentFilter.mode !== 'DISABLED' ? 1 : 0) +
+              (positionFilter.mode !== 'DISABLED' ? 1 : 0) +
+              (reportTypeFilter.mode !== 'DISABLED' ? 1 : 0)
+            }
+            hasAnyFilterActive={
+              departmentFilter.mode !== 'DISABLED' ||
+              positionFilter.mode !== 'DISABLED' ||
+              reportTypeFilter.mode !== 'DISABLED' ||
+              completionStatusFilter.mode !== 'DISABLED' ||
+              selectedEmployeeIds.length > 0 ||
+              reviewFilterStatus !== 'all' ||
+              modalSearchQuery.trim().length > 0
+            }
+            reviewFilterStatus={reviewFilterStatus}
+            needReviewCount={reviewCounts.needReview}
+            totalCount={templates.length}
+            submittedCount={submittedCount}
+            pendingCount={pendingCount}
+            plansCount={plansCount}
+            searchQuery={modalSearchQuery}
+            onOpenFiltersModal={() => setIsEmployeeModalOpen(true)}
+            onToggleMyReports={() => {
+              if (!currentUser?.id) return;
+              hasManuallyChangedEmployeeFilterRef.current = true;
+              setCarouselActiveIndex(0);
+              if (selectedEmployeeIds.length === 1 && String(selectedEmployeeIds[0]) === String(currentUser.id)) {
+                setSelectedEmployeeIds([]);
+              } else {
+                setSelectedEmployeeIds([String(currentUser.id)]);
+              }
+            }}
+            onOpenStatusReviewModal={() => setIsStatusReviewModalOpen(true)}
+            onOpenSearchModal={() => setIsSearchModalOpen(true)}
+            onOpenCreateModal={() => {
+              setEditingTemplate(null);
+              setIsCreateModalOpen(true);
+            }}
+            onResetAllFilters={() => {
+              hasManuallyChangedEmployeeFilterRef.current = true;
+              setCarouselActiveIndex(0);
+              setSelectedEmployeeIds([]);
+              setDepartmentFilter({ value: 'all', mode: 'DISABLED' });
+              setPositionFilter({ value: 'all', mode: 'DISABLED' });
+              setReportTypeFilter({ value: 'all', mode: 'DISABLED' });
+              setCompletionStatusFilter({ value: 'all', mode: 'DISABLED' });
+              setReviewFilterStatus('all');
+              setModalSearchQuery('');
+            }}
+            onShowInfo={(info) => setActiveIconInfo(info)}
+          />
 
-              {/* Interactive Filter Pill: Свои отчеты */}
-              {currentUser?.id && (
-                <button
-                  type="button"
-                  id="btn-filter-my-reports"
-                  onClick={() => {
-                    hasManuallyChangedEmployeeFilterRef.current = true;
-                    setCarouselActiveIndex(0);
-                    if (selectedEmployeeIds.length === 1 && String(selectedEmployeeIds[0]) === String(currentUser.id)) {
-                      setSelectedEmployeeIds([]);
-                    } else {
-                      setSelectedEmployeeIds([String(currentUser.id)]);
-                    }
-                  }}
-                  className={`min-h-[44px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl border shrink-0 text-xs font-bold transition-all cursor-pointer select-none active:scale-95 ${
-                    selectedEmployeeIds.length === 1 && String(selectedEmployeeIds[0]) === String(currentUser.id)
-                      ? (isLightTheme ? 'bg-amber-400/30 border-amber-500 text-amber-950 ring-2 ring-amber-400/50 shadow-sm' : 'bg-amber-400/25 border-[#F4EE8E] text-[#F4EE8E] ring-2 ring-amber-400/50 shadow-[0_0_15px_rgba(244,238,142,0.3)]')
-                      : (isLightTheme ? 'bg-amber-100/70 border-amber-300 text-amber-950 hover:bg-amber-200/60' : 'bg-amber-500/10 border-amber-400/30 text-amber-200 hover:bg-amber-500/20')
-                  }`}
-                  title="Показать только свои отчеты"
-                >
-                  <User size={13} className="opacity-80" />
-                  <span>Свои отчеты</span>
-                </button>
-              )}
+          <RaportListModals
+            isLightTheme={isLightTheme}
+            isSearchModalOpen={isSearchModalOpen}
+            onCloseSearchModal={() => setIsSearchModalOpen(false)}
+            searchQuery={modalSearchQuery}
+            onSearchQueryChange={(val) => {
+              setCarouselActiveIndex(0);
+              setModalSearchQuery(val);
+            }}
+            matchedCardsCount={cardItems.length}
+            isStatusReviewModalOpen={isStatusReviewModalOpen}
+            onCloseStatusReviewModal={() => setIsStatusReviewModalOpen(false)}
+            completionStatusFilter={completionStatusFilter}
+            onSelectCompletionStatus={(val) => {
+              setCarouselActiveIndex(0);
+              if (val === 'all') {
+                setCompletionStatusFilter({ value: 'all', mode: 'DISABLED' });
+              } else if (completionStatusFilter.mode === 'INCLUDE' && completionStatusFilter.value === val) {
+                setCompletionStatusFilter({ value: 'all', mode: 'DISABLED' });
+              } else {
+                setCompletionStatusFilter({ value: val, mode: 'INCLUDE' });
+              }
+            }}
+            reviewFilterStatus={reviewFilterStatus}
+            onSelectReviewStatus={(status) => {
+              setReviewFilterStatus(status);
+              setCarouselActiveIndex(0);
+            }}
+            totalCount={templates.length}
+            submittedCount={submittedCount}
+            pendingCount={pendingCount}
+            plansCount={plansCount}
+            reviewCounts={reviewCounts}
+          />
 
-              {/* Interactive Filter Pill: Все */}
-              <button
-                type="button"
-                id="btn-filter-all-reports"
-                onClick={() => {
-                  hasManuallyChangedEmployeeFilterRef.current = true;
-                  setSelectedEmployeeIds([]);
-                  setCompletionStatusFilter({ value: 'all', mode: 'DISABLED' });
-                }}
-                className={`min-h-[44px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl border shrink-0 text-xs font-mono font-bold transition-all cursor-pointer select-none active:scale-95 ${
-                  completionStatusFilter.mode === 'DISABLED' && selectedEmployeeIds.length === 0
-                    ? (isLightTheme ? 'bg-amber-400/30 border-amber-500 text-amber-950 ring-2 ring-amber-400/50 shadow-sm' : 'bg-amber-400/25 border-[#F4EE8E] text-[#F4EE8E] ring-2 ring-amber-400/50 shadow-[0_0_15px_rgba(244,238,142,0.3)]')
-                    : (isLightTheme ? 'bg-amber-100/70 border-amber-300 text-amber-950 hover:bg-amber-200/60' : 'bg-amber-500/10 border-amber-400/30 text-amber-200 hover:bg-amber-500/20')
-                }`}
-                title="Все отчеты (снять фильтр сотрудника и статуса)"
-              >
-                <span className="opacity-75">Все:</span>
-                <span className="font-black text-amber-950 dark:text-[#F4EE8E]">{templates.length}</span>
-              </button>
-
-              {/* Button: Создать отчет between Доступно and Сдано */}
-              <button
-                type="button"
-                id="btn-create-report-control-bar"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setEditingTemplate(null);
-                  setIsCreateModalOpen(true);
-                }}
-                className={`min-h-[44px] min-w-[44px] px-3 sm:px-4 py-2 rounded-xl border text-sm font-bold shadow-md transition-all cursor-pointer flex items-center justify-center gap-1.5 shrink-0 relative z-50 pointer-events-auto ${
-                  isLightTheme
-                    ? 'bg-amber-400 hover:bg-amber-500 border-amber-500 text-amber-950'
-                    : 'bg-gradient-to-r from-[#F4EE8E] via-[#E7C768] to-[#D99E41] text-amber-950 border-amber-300 hover:brightness-110'
-                }`}
-                title="Создать отчет"
-              >
-                <Plus size={18} className="shrink-0" />
-                <span className="inline">Создать отчет</span>
-              </button>
-
-              {/* Interactive Filter Pill: Сдано */}
-              <button
-                type="button"
-                id="btn-filter-submitted-reports"
-                onClick={() => {
-                  setCarouselActiveIndex(0);
-                  if (completionStatusFilter.mode === 'INCLUDE' && completionStatusFilter.value === 'SUBMITTED') {
-                    setCompletionStatusFilter({ value: 'all', mode: 'DISABLED' });
-                  } else {
-                    setCompletionStatusFilter({ value: 'SUBMITTED', mode: 'INCLUDE' });
-                  }
-                }}
-                className={`min-h-[44px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl border shrink-0 text-xs font-mono font-bold transition-all cursor-pointer select-none active:scale-95 ${
-                  completionStatusFilter.mode === 'INCLUDE' && completionStatusFilter.value === 'SUBMITTED'
-                    ? (isLightTheme ? 'bg-amber-300/60 border-amber-600 text-amber-950 ring-2 ring-amber-500/60 shadow-sm' : 'bg-amber-400/25 border-amber-300 text-[#F4EE8E] ring-2 ring-amber-400/50 shadow-[0_0_15px_rgba(244,238,142,0.35)]')
-                    : (isLightTheme ? 'bg-amber-100/70 border-amber-300 text-amber-950 hover:bg-amber-200/60' : 'bg-amber-500/10 border-amber-400/30 text-amber-200 hover:bg-amber-500/20')
-                }`}
-                title="Фильтр: только сданные отчеты (клик для переключения)"
-              >
-                <span className="opacity-75">Сдано:</span>
-                <span className="font-black text-amber-950 dark:text-[#F4EE8E]">{submittedCount}</span>
-                {completionStatusFilter.mode === 'INCLUDE' && completionStatusFilter.value === 'SUBMITTED' && (
-                  <Check size={13} className="text-amber-600 dark:text-[#F4EE8E]" />
-                )}
-              </button>
-
-              {/* Interactive Filter Pill: Не сдано */}
-              <button
-                type="button"
-                id="btn-filter-pending-reports"
-                onClick={() => {
-                  setCarouselActiveIndex(0);
-                  if (completionStatusFilter.mode === 'INCLUDE' && completionStatusFilter.value === 'PENDING') {
-                    setCompletionStatusFilter({ value: 'all', mode: 'DISABLED' });
-                  } else {
-                    setCompletionStatusFilter({ value: 'PENDING', mode: 'INCLUDE' });
-                  }
-                }}
-                className={`min-h-[44px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl border shrink-0 text-xs font-mono font-bold transition-all cursor-pointer select-none active:scale-95 ${
-                  completionStatusFilter.mode === 'INCLUDE' && completionStatusFilter.value === 'PENDING'
-                    ? (isLightTheme ? 'bg-amber-300/60 border-amber-600 text-amber-950 ring-2 ring-amber-500/60 shadow-sm' : 'bg-amber-400/25 border-amber-300 text-[#F4EE8E] ring-2 ring-amber-400/50 shadow-[0_0_15px_rgba(244,238,142,0.35)]')
-                    : (isLightTheme ? 'bg-amber-100/70 border-amber-300 text-amber-950 hover:bg-amber-200/60' : 'bg-amber-500/10 border-amber-400/30 text-amber-200 hover:bg-amber-500/20')
-                }`}
-                title="Фильтр: только не сданные отчеты (клик для переключения)"
-              >
-                <span className="opacity-75">Не сдано:</span>
-                <span className="font-black text-amber-950 dark:text-[#F4EE8E]">{pendingCount}</span>
-                {completionStatusFilter.mode === 'INCLUDE' && completionStatusFilter.value === 'PENDING' && (
-                  <Check size={13} className="text-amber-600 dark:text-[#F4EE8E]" />
-                )}
-              </button>
-
-              {/* Interactive Filter Pill: Планы */}
-              <button
-                type="button"
-                id="btn-filter-plans-reports"
-                onClick={() => {
-                  setCarouselActiveIndex(0);
-                  if (completionStatusFilter.mode === 'INCLUDE' && completionStatusFilter.value === 'PLANS') {
-                    setCompletionStatusFilter({ value: 'all', mode: 'DISABLED' });
-                  } else {
-                    setCompletionStatusFilter({ value: 'PLANS', mode: 'INCLUDE' });
-                  }
-                }}
-                className={`min-h-[44px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl border shrink-0 text-xs font-mono font-bold transition-all cursor-pointer select-none active:scale-95 ${
-                  completionStatusFilter.mode === 'INCLUDE' && completionStatusFilter.value === 'PLANS'
-                    ? (isLightTheme ? 'bg-amber-300/60 border-amber-600 text-amber-950 ring-2 ring-amber-500/60 shadow-sm' : 'bg-amber-400/25 border-amber-300 text-[#F4EE8E] ring-2 ring-amber-400/50 shadow-[0_0_15px_rgba(244,238,142,0.35)]')
-                    : (isLightTheme ? 'bg-amber-100/70 border-amber-300 text-amber-950 hover:bg-amber-200/60' : 'bg-amber-500/10 border-amber-400/30 text-amber-200 hover:bg-amber-500/20')
-                }`}
-                title="Фильтр: только карточки принятых планов (клик для переключения)"
-              >
-                <span className="opacity-75">Планы:</span>
-                <span className="font-black text-amber-950 dark:text-[#F4EE8E]">{plansCount}</span>
-                {completionStatusFilter.mode === 'INCLUDE' && completionStatusFilter.value === 'PLANS' && (
-                  <Check size={13} className="text-amber-600 dark:text-[#F4EE8E]" />
-                )}
-              </button>
-
-              {/* Main Search Input */}
-              <div className="relative z-50 w-full sm:w-52 shrink pointer-events-auto">
-                <input
-                  type="text"
-                  id="input-report-search-main"
-                  value={modalSearchQuery}
-                  onChange={(e) => setModalSearchQuery(e.target.value)}
-                  placeholder="Поиск отчетов..."
-                  className={`w-full min-h-[40px] pl-8 pr-3 py-1.5 rounded-xl text-sm font-bold border focus:outline-none transition-all relative z-50 ${
-                    isLightTheme
-                      ? 'bg-amber-50/90 border-amber-300 text-zinc-900 placeholder:text-zinc-400 focus:border-amber-500'
-                      : 'bg-[#1A0F02]/40 backdrop-blur-md border-amber-400/40 text-amber-100 placeholder:text-amber-400/50 focus:border-[#F4EE8E]'
-                  }`}
-                />
-                <Search size={14} className="absolute left-2.5 top-3 text-amber-500 pointer-events-none z-50" />
-              </div>
-            </div>
-
-            {/* Active Filters Summary Pills */}
-            {(departmentFilter.mode !== 'DISABLED' || positionFilter.mode !== 'DISABLED' || reportTypeFilter.mode !== 'DISABLED' || completionStatusFilter.mode !== 'DISABLED' || selectedEmployeeIds.length > 0) && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px] font-bold border-t border-amber-500/20">
-                <span className="text-amber-700 dark:text-amber-300 opacity-80 font-mono">Фильтры:</span>
-                {selectedEmployeeIds.length > 0 && (
-                  <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-950 dark:text-amber-200 border border-amber-400/40">
-                    Сотрудников: {selectedEmployeeIds.length}
-                  </span>
-                )}
-                {departmentFilter.mode !== 'DISABLED' && (
-                  <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-950 dark:text-amber-200 border border-amber-400/40">
-                    Отдел
-                  </span>
-                )}
-                {positionFilter.mode !== 'DISABLED' && (
-                  <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-950 dark:text-amber-200 border border-amber-400/40">
-                    Должность
-                  </span>
-                )}
-                <button
-                  onClick={() => {
-                    setSelectedEmployeeIds([]);
-                    setDepartmentFilter({ value: 'all', mode: 'DISABLED' });
-                    setPositionFilter({ value: 'all', mode: 'DISABLED' });
-                    setReportTypeFilter({ value: 'all', mode: 'DISABLED' });
-                    setCompletionStatusFilter({ value: 'all', mode: 'DISABLED' });
-                    setModalSearchQuery('');
-                  }}
-                  className="px-2.5 py-1 rounded-lg border border-amber-400/40 bg-amber-500/10 text-amber-800 dark:text-[#F4EE8E] hover:bg-amber-500/20 cursor-pointer ml-auto text-xs font-bold transition-all"
-                >
-                  Сбросить
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* REVIEW & VERIFICATION STATUS FILTER BAR (Фильтр проверки руководителем и статусов) */}
-          <div className={`mx-3 sm:mx-0 p-3 sm:p-4 rounded-2xl border backdrop-blur-md space-y-3 relative z-40 transition-all ${
-            isLightTheme 
-              ? 'bg-[#FFFBF5]/90 border-amber-900/25 shadow-sm' 
-              : 'bg-[#1A0F02]/85 border-amber-400/40 shadow-[0_0_20px_rgba(244,238,142,0.12)]'
-          }`}>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div className="flex items-center gap-2">
-                <span className={`p-1.5 rounded-lg border ${
-                  isLightTheme 
-                    ? 'bg-amber-100 border-amber-300 text-amber-950' 
-                    : 'bg-amber-400/15 border-amber-400/40 text-[#F4EE8E]'
-                }`}>
-                  <UserCheck size={18} />
-                </span>
-                <div>
-                  <h3 className={`text-sm font-bold flex items-center gap-1.5 ${isLightTheme ? 'text-amber-950' : 'text-[#F4EE8E]'}`}>
-                    <span>Проверка и рецензирование отчетов</span>
-                    {reviewFilterStatus !== 'all' && (
-                      <span className={`text-xs px-2 py-0.5 rounded-md border font-mono ${
-                        isLightTheme ? 'bg-amber-200 border-amber-400 text-amber-950' : 'bg-amber-400/20 border-amber-400/40 text-amber-200'
-                      }`}>
-                        активен
-                      </span>
-                    )}
-                  </h3>
-                  <p className={`text-xs ${isLightTheme ? 'text-stone-600' : 'text-stone-300'}`}>
-                    фильтрация по статусу проверки руководителем, ИИ и согласованию правок
-                  </p>
-                </div>
-              </div>
-
-              {reviewFilterStatus !== 'all' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReviewFilterStatus('all');
-                    setCarouselActiveIndex(0);
-                  }}
-                  className={`self-start sm:self-auto px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer flex items-center gap-1 active:scale-95 ${
-                    isLightTheme 
-                      ? 'border-amber-400 bg-amber-100 text-amber-950 hover:bg-amber-200' 
-                      : 'border-amber-400/40 bg-amber-400/10 text-amber-200 hover:text-white hover:bg-amber-400/20'
-                  }`}
-                >
-                  <X size={13} />
-                  <span>показать все отчеты</span>
-                </button>
-              )}
-            </div>
-
-            {/* Mobile Dropdown Selector (Avoid horizontal scroll, full width, min text-14) */}
-            <div className="block sm:hidden w-full pt-1">
-              <label className={`block text-xs font-bold mb-1.5 ${isLightTheme ? 'text-amber-950' : 'text-[#F4EE8E]'}`}>
-                выберите критерий проверки:
-              </label>
-              <select
-                value={reviewFilterStatus}
-                onChange={(e) => {
-                  setReviewFilterStatus(e.target.value as any);
-                  setCarouselActiveIndex(0);
-                }}
-                className={`w-full min-h-[46px] px-3.5 py-2.5 rounded-xl border text-sm font-semibold outline-none transition-all cursor-pointer ${
-                  isLightTheme 
-                    ? 'bg-white/95 border-amber-400 text-amber-950 focus:border-amber-600' 
-                    : 'bg-[#140A01] border-amber-400/50 text-[#F4EE8E] focus:border-amber-300'
-                }`}
-              >
-                <option value="all">все отчеты ({reviewCounts.all})</option>
-                <option value="need_review">⏳ требуют проверки руководителем ({reviewCounts.needReview})</option>
-                <option value="ai_verified">⚡ проверены через ИИ ({reviewCounts.aiVerified})</option>
-                <option value="reviewed_with_comments">💬 проверены руководителем: есть замечания ({reviewCounts.reviewedWithComments})</option>
-                <option value="reviewed_no_comments">✨ проверены руководителем: без правок ({reviewCounts.reviewedNoComments})</option>
-                <option value="edits_accepted">🤝 правки руководителя приняты сотрудником ({reviewCounts.editsAccepted})</option>
-              </select>
-            </div>
-
-            {/* Desktop / Tablet Interactive Bubble Pills (Flex-wrap, min text-14, touch targets >= 44px) */}
-            <div className="hidden sm:flex flex-wrap items-center gap-2 pt-1">
-              {/* 1. All */}
-              <button
-                type="button"
-                onClick={() => {
-                  setReviewFilterStatus('all');
-                  setCarouselActiveIndex(0);
-                }}
-                className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-sm font-bold transition-all cursor-pointer select-none flex items-center gap-2 active:scale-95 ${
-                  reviewFilterStatus === 'all'
-                    ? (isLightTheme ? 'bg-amber-300/80 border-amber-500 text-amber-950 ring-2 ring-amber-400/50 shadow-sm' : 'bg-amber-400/25 border-[#F4EE8E] text-[#F4EE8E] ring-2 ring-amber-400/50 shadow-[0_0_15px_rgba(244,238,142,0.3)]')
-                    : (isLightTheme ? 'bg-white/70 border-amber-300 text-amber-950 hover:bg-amber-100/60' : 'bg-amber-400/10 border-amber-400/30 text-amber-200 hover:bg-amber-400/20')
-                }`}
-              >
-                <span>все отчеты</span>
-                <span className={`px-2 py-0.5 rounded-lg text-xs font-mono font-black ${
-                  reviewFilterStatus === 'all' 
-                    ? (isLightTheme ? 'bg-amber-400 text-amber-950' : 'bg-[#F4EE8E] text-amber-950')
-                    : (isLightTheme ? 'bg-amber-200 text-amber-950' : 'bg-amber-400/20 text-[#F4EE8E]')
-                }`}>
-                  {reviewCounts.all}
-                </span>
-              </button>
-
-              {/* 2. Need Review */}
-              <button
-                type="button"
-                onClick={() => {
-                  setReviewFilterStatus('need_review');
-                  setCarouselActiveIndex(0);
-                }}
-                className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-sm font-bold transition-all cursor-pointer select-none flex items-center gap-2 active:scale-95 ${
-                  reviewFilterStatus === 'need_review'
-                    ? (isLightTheme ? 'bg-amber-300/80 border-amber-500 text-amber-950 ring-2 ring-amber-400/50 shadow-sm' : 'bg-amber-400/25 border-[#F4EE8E] text-[#F4EE8E] ring-2 ring-amber-400/50 shadow-[0_0_15px_rgba(244,238,142,0.3)]')
-                    : (isLightTheme ? 'bg-white/70 border-amber-300 text-amber-950 hover:bg-amber-100/60' : 'bg-amber-400/10 border-amber-400/30 text-amber-200 hover:bg-amber-400/20')
-                }`}
-              >
-                <Clock size={16} className="text-amber-500" />
-                <span>требуют проверки руководителем</span>
-                <span className={`px-2 py-0.5 rounded-lg text-xs font-mono font-black ${
-                  reviewFilterStatus === 'need_review' 
-                    ? (isLightTheme ? 'bg-amber-400 text-amber-950' : 'bg-[#F4EE8E] text-amber-950')
-                    : (isLightTheme ? 'bg-amber-200 text-amber-950' : 'bg-amber-400/20 text-[#F4EE8E]')
-                }`}>
-                  {reviewCounts.needReview}
-                </span>
-              </button>
-
-              {/* 3. AI Verified */}
-              <button
-                type="button"
-                onClick={() => {
-                  setReviewFilterStatus('ai_verified');
-                  setCarouselActiveIndex(0);
-                }}
-                className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-sm font-bold transition-all cursor-pointer select-none flex items-center gap-2 active:scale-95 ${
-                  reviewFilterStatus === 'ai_verified'
-                    ? (isLightTheme ? 'bg-amber-300/80 border-amber-500 text-amber-950 ring-2 ring-amber-400/50 shadow-sm' : 'bg-amber-400/25 border-[#F4EE8E] text-[#F4EE8E] ring-2 ring-amber-400/50 shadow-[0_0_15px_rgba(244,238,142,0.3)]')
-                    : (isLightTheme ? 'bg-white/70 border-amber-300 text-amber-950 hover:bg-amber-100/60' : 'bg-amber-400/10 border-amber-400/30 text-amber-200 hover:bg-amber-400/20')
-                }`}
-              >
-                <Zap size={16} className="text-amber-400" />
-                <span>проверены через ИИ</span>
-                <span className={`px-2 py-0.5 rounded-lg text-xs font-mono font-black ${
-                  reviewFilterStatus === 'ai_verified' 
-                    ? (isLightTheme ? 'bg-amber-400 text-amber-950' : 'bg-[#F4EE8E] text-amber-950')
-                    : (isLightTheme ? 'bg-amber-200 text-amber-950' : 'bg-amber-400/20 text-[#F4EE8E]')
-                }`}>
-                  {reviewCounts.aiVerified}
-                </span>
-              </button>
-
-              {/* 4. Reviewed With Comments */}
-              <button
-                type="button"
-                onClick={() => {
-                  setReviewFilterStatus('reviewed_with_comments');
-                  setCarouselActiveIndex(0);
-                }}
-                className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-sm font-bold transition-all cursor-pointer select-none flex items-center gap-2 active:scale-95 ${
-                  reviewFilterStatus === 'reviewed_with_comments'
-                    ? (isLightTheme ? 'bg-amber-300/80 border-amber-500 text-amber-950 ring-2 ring-amber-400/50 shadow-sm' : 'bg-amber-400/25 border-[#F4EE8E] text-[#F4EE8E] ring-2 ring-amber-400/50 shadow-[0_0_15px_rgba(244,238,142,0.3)]')
-                    : (isLightTheme ? 'bg-white/70 border-amber-300 text-amber-950 hover:bg-amber-100/60' : 'bg-amber-400/10 border-amber-400/30 text-amber-200 hover:bg-amber-400/20')
-                }`}
-              >
-                <MessageSquare size={16} className="text-amber-400" />
-                <span>проверены: есть замечания</span>
-                <span className={`px-2 py-0.5 rounded-lg text-xs font-mono font-black ${
-                  reviewFilterStatus === 'reviewed_with_comments' 
-                    ? (isLightTheme ? 'bg-amber-400 text-amber-950' : 'bg-[#F4EE8E] text-amber-950')
-                    : (isLightTheme ? 'bg-amber-200 text-amber-950' : 'bg-amber-400/20 text-[#F4EE8E]')
-                }`}>
-                  {reviewCounts.reviewedWithComments}
-                </span>
-              </button>
-
-              {/* 5. Reviewed No Comments */}
-              <button
-                type="button"
-                onClick={() => {
-                  setReviewFilterStatus('reviewed_no_comments');
-                  setCarouselActiveIndex(0);
-                }}
-                className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-sm font-bold transition-all cursor-pointer select-none flex items-center gap-2 active:scale-95 ${
-                  reviewFilterStatus === 'reviewed_no_comments'
-                    ? (isLightTheme ? 'bg-amber-300/80 border-amber-500 text-amber-950 ring-2 ring-amber-400/50 shadow-sm' : 'bg-amber-400/25 border-[#F4EE8E] text-[#F4EE8E] ring-2 ring-amber-400/50 shadow-[0_0_15px_rgba(244,238,142,0.3)]')
-                    : (isLightTheme ? 'bg-white/70 border-amber-300 text-amber-950 hover:bg-amber-100/60' : 'bg-amber-400/10 border-amber-400/30 text-amber-200 hover:bg-amber-400/20')
-                }`}
-              >
-                <CheckCircle2 size={16} className="text-amber-400" />
-                <span>проверены: без правок</span>
-                <span className={`px-2 py-0.5 rounded-lg text-xs font-mono font-black ${
-                  reviewFilterStatus === 'reviewed_no_comments' 
-                    ? (isLightTheme ? 'bg-amber-400 text-amber-950' : 'bg-[#F4EE8E] text-amber-950')
-                    : (isLightTheme ? 'bg-amber-200 text-amber-950' : 'bg-amber-400/20 text-[#F4EE8E]')
-                }`}>
-                  {reviewCounts.reviewedNoComments}
-                </span>
-              </button>
-
-              {/* 6. Edits Accepted */}
-              <button
-                type="button"
-                onClick={() => {
-                  setReviewFilterStatus('edits_accepted');
-                  setCarouselActiveIndex(0);
-                }}
-                className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-sm font-bold transition-all cursor-pointer select-none flex items-center gap-2 active:scale-95 ${
-                  reviewFilterStatus === 'edits_accepted'
-                    ? (isLightTheme ? 'bg-amber-300/80 border-amber-500 text-amber-950 ring-2 ring-amber-400/50 shadow-sm' : 'bg-amber-400/25 border-[#F4EE8E] text-[#F4EE8E] ring-2 ring-amber-400/50 shadow-[0_0_15px_rgba(244,238,142,0.3)]')
-                    : (isLightTheme ? 'bg-white/70 border-amber-300 text-amber-950 hover:bg-amber-100/60' : 'bg-amber-400/10 border-amber-400/30 text-amber-200 hover:bg-amber-400/20')
-                }`}
-              >
-                <CheckCheck size={16} className="text-amber-400" />
-                <span>правки приняты сотрудником</span>
-                <span className={`px-2 py-0.5 rounded-lg text-xs font-mono font-black ${
-                  reviewFilterStatus === 'edits_accepted' 
-                    ? (isLightTheme ? 'bg-amber-400 text-amber-950' : 'bg-[#F4EE8E] text-amber-950')
-                    : (isLightTheme ? 'bg-amber-200 text-amber-950' : 'bg-amber-400/20 text-[#F4EE8E]')
-                }`}>
-                  {reviewCounts.editsAccepted}
-                </span>
-              </button>
-            </div>
-          </div>
-
-          {/* 3D VERTICAL CAROUSEL (ВЕРТИКАЛЬНАЯ 3D КАРУСЕЛЬ ИЗ 5 ЦИКЛИЧНЫХ КАРТОЧЕК) */}
-          <div className="relative w-full py-2 flex flex-col items-center">
+          {/* 3D VERTICAL CAROUSEL (ЦЕНТРИРОВАННАЯ ВЕРТИКАЛЬНАЯ КАРУСЕЛЬ) */}
+          <div className="relative w-full flex-1 min-h-0 flex flex-col items-center justify-center overflow-hidden">
             {cardItems.length === 0 ? (
-              <div className={`w-full p-10 rounded-3xl border text-center space-y-3 ${
-                isLightTheme ? 'bg-white/80 border-amber-300 text-zinc-700' : 'bg-zinc-950/80 border-amber-500/30 text-amber-200'
+              <div className={`w-[94%] max-w-md p-6 rounded-3xl border text-center space-y-3 backdrop-blur-md ${
+                isLightTheme ? 'bg-[#FFFBF5]/85 border-amber-900/35 text-amber-950' : 'bg-[#1A0F02]/65 border-[#E7C768]/50 text-[#F4EE8E]'
               }`}>
                 <AlertCircle size={36} className="mx-auto text-amber-500" />
-                <h4 className="text-base font-black uppercase">Отчетов по выбранным фильтрам не найдено</h4>
-                <p className="text-xs opacity-75 max-w-md mx-auto">
+                <h4 className="text-base font-bold">Отчетов по выбранным фильтрам не найдено</h4>
+                <p className="text-[14px] opacity-85 max-w-md mx-auto">
                   Попробуйте выбрать других сотрудников или сбросить комбинации фильтров.
                 </p>
                 <button
@@ -3142,18 +2821,20 @@ ${authorDutiesText}`;
                     setPositionFilter({ value: 'all', mode: 'DISABLED' });
                     setReportTypeFilter({ value: 'all', mode: 'DISABLED' });
                     setCompletionStatusFilter({ value: 'all', mode: 'DISABLED' });
+                    setReviewFilterStatus('all');
                     setModalSearchQuery('');
                   }}
-                  className="px-4 py-2 rounded-xl bg-amber-500 text-amber-950 font-black text-xs cursor-pointer shadow-md"
+                  className="min-h-[44px] px-5 py-2 rounded-xl bg-gradient-to-r from-[#FFF8B4] via-[#D4AF37] to-[#AA7C11] text-amber-950 font-bold text-[14px] cursor-pointer shadow-md"
                 >
                   Сбросить фильтры
                 </button>
               </div>
             ) : (
               <div 
-                className="relative w-full h-[520px] sm:h-[580px] flex items-center justify-center select-none"
-                style={{ perspective: '1200px' }}
+                className="relative w-full flex-1 min-h-0 h-full lg:h-[580px] flex items-center justify-center select-none overflow-hidden"
+                style={{ perspective: '1200px', touchAction: 'none' }}
                 onWheel={(e) => {
+                  if (isEditableElementFocused(e.target)) return;
                   const now = Date.now();
                   if (now - lastWheelTimeRef.current < 200) return;
                   if (Math.abs(e.deltaY) > 10) {
@@ -3166,10 +2847,14 @@ ${authorDutiesText}`;
                   }
                 }}
                 onTouchStart={(e) => {
+                  if (isEditableElementFocused(e.target)) return;
                   touchStartYRef.current = e.touches[0].clientY;
                 }}
                 onTouchEnd={(e) => {
-                  if (touchStartYRef.current === null) return;
+                  if (touchStartYRef.current === null || isEditableElementFocused(e.target)) {
+                    touchStartYRef.current = null;
+                    return;
+                  }
                   const diffY = e.changedTouches[0].clientY - touchStartYRef.current;
                   if (diffY < -35) {
                     setCarouselActiveIndex(prev => (prev + 1) % cardItems.length);
@@ -3189,7 +2874,7 @@ ${authorDutiesText}`;
                     <ChevronUp size={20} />
                   </button>
 
-                  <span className="text-[11px] font-mono font-black text-amber-950 dark:text-amber-200 py-0.5 drop-shadow-sm">
+                  <span className="text-[14px] font-mono font-black text-amber-950 dark:text-amber-200 py-0.5 drop-shadow-sm">
                     {(carouselActiveIndex % cardItems.length) + 1}/{cardItems.length}
                   </span>
 
@@ -3219,11 +2904,13 @@ ${authorDutiesText}`;
 
                   const isCenter = offset === 0;
 
-                  // Vertical Stack Parameters for Planets (Crisp performance on both Mobile & Desktop)
+                  // Vertical Stack Parameters for Planets (Responsive for mobile no-scroll & desktop)
                   let translateY = 0;
                   let scale = 1;
                   let opacity = 1;
                   let zIndex = 30;
+                  const nearStepY = isCompactViewport ? 124 : 168;
+                  const farStepY = isCompactViewport ? 210 : 294;
 
                   if (offset === 0) {
                     translateY = 0;
@@ -3231,23 +2918,23 @@ ${authorDutiesText}`;
                     opacity = 1;
                     zIndex = 30;
                   } else if (offset === -1) {
-                    translateY = -168;
-                    scale = 0.74;
-                    opacity = 0.60;
+                    translateY = -nearStepY;
+                    scale = isCompactViewport ? 0.7 : 0.74;
+                    opacity = 0.6;
                     zIndex = 20;
                   } else if (offset === -2) {
-                    translateY = -294;
-                    scale = 0.52;
+                    translateY = -farStepY;
+                    scale = isCompactViewport ? 0.48 : 0.52;
                     opacity = 0.25;
                     zIndex = 10;
                   } else if (offset === 1) {
-                    translateY = 168;
-                    scale = 0.74;
-                    opacity = 0.60;
+                    translateY = nearStepY;
+                    scale = isCompactViewport ? 0.7 : 0.74;
+                    opacity = 0.6;
                     zIndex = 20;
                   } else if (offset === 2) {
-                    translateY = 294;
-                    scale = 0.52;
+                    translateY = farStepY;
+                    scale = isCompactViewport ? 0.48 : 0.52;
                     opacity = 0.25;
                     zIndex = 10;
                   }
@@ -3294,7 +2981,7 @@ ${authorDutiesText}`;
                       style={{
                         zIndex: zIndex,
                       }}
-                      className="absolute left-1/2 top-1/2 -ml-[186px] -mt-[186px] sm:-ml-[228px] sm:-mt-[228px] group cursor-pointer w-[372px] h-[372px] sm:w-[456px] sm:h-[456px] shrink-0 select-none"
+                      className="absolute left-1/2 top-1/2 -ml-[156px] -mt-[156px] sm:-ml-[220px] sm:-mt-[220px] group cursor-pointer w-[312px] h-[312px] sm:w-[440px] sm:h-[440px] shrink-0 select-none"
                     >
                       {/* 
                         3D SVG SATURN PLANET VISUAL 
@@ -3608,12 +3295,12 @@ ${authorDutiesText}`;
             )}
           </div>
 
-          {/* FILTERED REPORTS REVIEW LIST (Отчеты на проверку и результаты) */}
+          {/* FILTERED REPORTS REVIEW LIST (Desktop only inline; mobile uses carousel & modals so viewport never scrolls) */}
           {reviewFilterStatus !== 'all' && (
-            <div className={`w-full mx-3 sm:mx-0 p-4 sm:p-5 rounded-2xl border backdrop-blur-md space-y-4 my-4 transition-all ${
+            <div className={`hidden lg:block w-full mx-3 sm:mx-0 p-4 sm:p-5 rounded-2xl border backdrop-blur-md space-y-4 my-4 transition-all ${
               isLightTheme 
-                ? 'bg-[#FFFBF5]/90 border-amber-900/30 shadow-md' 
-                : 'bg-[#1A0F02]/90 border-amber-400/40 shadow-[0_0_25px_rgba(244,238,142,0.15)]'
+                ? 'bg-[#FFFBF5]/85 border-amber-900/30 shadow-md' 
+                : 'bg-[#1A0F02]/75 border-amber-400/40 shadow-[0_0_25px_rgba(244,238,142,0.15)]'
             }`}>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-amber-400/20">
                 <div className="flex items-center gap-2">
@@ -3787,22 +3474,24 @@ ${authorDutiesText}`;
           {/* EMPLOYEE SELECTION & FILTERS MODAL */}
           <AnimatePresence>
             {isEmployeeModalOpen && (
-              <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#140A01]/75 backdrop-blur-md animate-fade-in">
+              <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-transparent backdrop-blur-md animate-fade-in">
                 <motion.div
                   initial={{ opacity: 0, scale: 0.95, y: 15 }}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   exit={{ opacity: 0, scale: 0.95, y: 15 }}
-                  className={`relative w-full max-w-2xl max-h-[90vh] flex flex-col rounded-3xl border-2 shadow-2xl overflow-hidden ${
-                    isLightTheme ? 'bg-white border-amber-400 text-zinc-900' : 'bg-zinc-950 border-amber-400/80 text-white'
+                  className={`relative w-full max-w-2xl max-h-[88dvh] flex flex-col rounded-3xl border shadow-2xl overflow-hidden backdrop-blur-xl ${
+                    isLightTheme
+                      ? 'bg-[#FFFBF5]/85 border-amber-900/45 text-amber-950'
+                      : 'bg-[#1A0F02]/75 border-[#E7C768]/60 text-white shadow-[0_0_32px_rgba(244,238,142,0.25)]'
                   }`}
                 >
                   {/* Modal Header */}
-                  <div className={`p-5 border-b flex items-center justify-between ${
-                    isLightTheme ? 'bg-amber-100/60 border-amber-200' : 'bg-amber-950/40 border-amber-500/30'
+                  <div className={`p-4 sm:p-5 border-b flex items-center justify-between ${
+                    isLightTheme ? 'bg-amber-100/45 border-amber-900/20' : 'bg-amber-400/10 border-amber-400/25'
                   }`}>
                     <div className="flex items-center gap-2.5">
-                      <Users className="text-amber-500" size={22} />
-                      <h3 className={`text-base font-black uppercase tracking-wider ${
+                      <Users className={isLightTheme ? 'text-amber-950' : 'text-[#F4EE8E]'} size={22} />
+                      <h3 className={`text-base font-bold ${
                         isLightTheme ? 'text-amber-950' : 'text-[#F4EE8E]'
                       }`}>
                         Выбор сотрудников и фильтры
@@ -3811,7 +3500,9 @@ ${authorDutiesText}`;
                     
                     <button
                       onClick={() => setIsEmployeeModalOpen(false)}
-                      className="p-1.5 rounded-xl hover:bg-amber-500/20 text-zinc-500 dark:text-zinc-400 hover:text-amber-500 transition-colors cursor-pointer"
+                      className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border transition-colors cursor-pointer ${
+                        isLightTheme ? 'border-amber-900/30 text-amber-950 hover:bg-amber-200/40' : 'border-amber-400/35 text-[#F4EE8E] hover:bg-amber-400/15'
+                      }`}
                     >
                       <X size={20} />
                     </button>
@@ -3827,19 +3518,19 @@ ${authorDutiesText}`;
                         value={modalSearchQuery}
                         onChange={(e) => setModalSearchQuery(e.target.value)}
                         placeholder="Поиск по ФИО или должности..."
-                        className={`w-full pl-10 pr-4 py-2.5 rounded-2xl border text-xs font-bold focus:outline-none ${
+                        className={`w-full pl-10 pr-4 py-2.5 rounded-2xl border text-[14px] font-semibold focus:outline-none ${
                           isLightTheme
-                            ? 'bg-amber-50/50 border-amber-300 text-zinc-900 placeholder:text-zinc-400'
-                            : 'bg-zinc-900 border-amber-500/30 text-white placeholder:text-zinc-500'
+                            ? 'bg-[#FAF6EC]/80 border-amber-900/40 text-amber-950 placeholder:text-amber-800/65'
+                            : 'bg-[#140A01]/55 border-[#E7C768]/45 text-[#F4EE8E] placeholder:text-[#F4EE8E]/55'
                         }`}
                       />
-                      <Search size={16} className="absolute left-3.5 top-3 text-amber-500" />
+                      <Search size={16} className={`absolute left-3.5 top-3 ${isLightTheme ? 'text-amber-900' : 'text-[#E7C768]'}`} />
                     </div>
 
                     {/* Tag Cloud of Employees */}
                     <div className="space-y-2">
-                      <label className={`text-xs font-black uppercase tracking-wider block ${
-                        isLightTheme ? 'text-amber-950' : 'text-amber-200'
+                      <label className={`text-[14px] font-bold block ${
+                        isLightTheme ? 'text-amber-950' : 'text-[#F4EE8E]'
                       }`}>
                         Облако сотрудников (ФИО и должность):
                       </label>
@@ -3848,12 +3539,12 @@ ${authorDutiesText}`;
                         {/* "Все" Tag */}
                         <button
                           onClick={() => setSelectedEmployeeIds([])}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center gap-1.5 ${
+                          className={`px-3 py-1.5 rounded-xl text-[14px] font-bold border transition-all cursor-pointer flex items-center gap-1.5 ${
                             selectedEmployeeIds.length === 0
-                              ? 'bg-gradient-to-r from-[#F4EE8E] to-[#D99E41] text-amber-950 border-amber-300 font-black shadow-sm'
+                              ? 'bg-gradient-to-r from-[#FFF8B4] via-[#D4AF37] to-[#AA7C11] text-amber-950 border-amber-800/35 shadow-sm'
                               : isLightTheme
-                                ? 'bg-amber-50 border-amber-200 text-zinc-800 hover:border-amber-400'
-                                : 'bg-zinc-900 border-white/10 text-zinc-300 hover:border-amber-400'
+                                ? 'bg-[#FAF6EC]/70 border-amber-900/30 text-amber-950 hover:border-amber-700'
+                                : 'bg-transparent border-[#E7C768]/35 text-[#F4EE8E] hover:border-[#F4EE8E]'
                           }`}
                         >
                           <span>Все сотрудники</span>
@@ -3871,17 +3562,17 @@ ${authorDutiesText}`;
                                   setSelectedEmployeeIds(prev => [...prev.filter(id => id !== 'all'), emp.id]);
                                 }
                               }}
-                              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center gap-2 ${
+                              className={`px-3 py-1.5 rounded-xl text-[14px] font-bold border transition-all cursor-pointer flex items-center gap-2 ${
                                 isSelected
-                                  ? 'bg-gradient-to-r from-[#F4EE8E] to-[#D99E41] text-amber-950 border-amber-300 font-black shadow-sm'
+                                  ? 'bg-gradient-to-r from-[#FFF8B4] via-[#D4AF37] to-[#AA7C11] text-amber-950 border-amber-800/35 shadow-sm'
                                   : isLightTheme
-                                    ? 'bg-amber-50/80 border-amber-200 text-zinc-800 hover:border-amber-400'
-                                    : 'bg-zinc-900/90 border-white/10 text-zinc-300 hover:border-amber-400'
+                                    ? 'bg-[#FAF6EC]/70 border-amber-900/30 text-amber-950 hover:border-amber-700'
+                                    : 'bg-transparent border-[#E7C768]/35 text-[#F4EE8E] hover:border-[#F4EE8E]'
                               }`}
                             >
-                              <User size={12} className="text-amber-600 dark:text-amber-400" />
+                              <User size={14} className={isLightTheme ? 'text-amber-900' : 'text-[#E7C768]'} />
                               <span>{emp.name}</span>
-                              <span className="text-[10px] opacity-75 font-normal">({emp.position || 'Сотрудник'})</span>
+                              <span className="text-[14px] opacity-80 font-normal">({emp.position || 'Сотрудник'})</span>
                             </button>
                           );
                         })}
@@ -3890,9 +3581,9 @@ ${authorDutiesText}`;
 
                     {/* 3-State Filter Controls */}
                     <div className="space-y-3 pt-2 border-t border-amber-500/20">
-                      <div className="flex items-center justify-between">
-                        <label className={`text-xs font-black uppercase tracking-wider ${
-                          isLightTheme ? 'text-amber-950' : 'text-amber-200'
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <label className={`text-[14px] font-bold ${
+                          isLightTheme ? 'text-amber-950' : 'text-[#F4EE8E]'
                         }`}>
                           Гибкие фильтры (3 режима по клику: С учетом / Все кроме / Отключен):
                         </label>
@@ -3904,7 +3595,9 @@ ${authorDutiesText}`;
                             setReportTypeFilter({ value: 'all', mode: 'DISABLED' });
                             setCompletionStatusFilter({ value: 'all', mode: 'DISABLED' });
                           }}
-                          className="text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
+                          className={`text-[14px] font-bold hover:underline cursor-pointer ${
+                            isLightTheme ? 'text-amber-900' : 'text-[#E7C768]'
+                          }`}
                         >
                           Сбросить фильтры
                         </button>
@@ -4073,7 +3766,7 @@ ${authorDutiesText}`;
       {/* 2. CAPTAIN'S LOG TERMINAL (ЛИЧНЫЙ ЖУРНАЛ КАПИТАНА — 3 СЛОЯ & СТЕКЛЯННЫЕ ПЛАСТИНЫ) */}
       {/* ========================================================================= */}
       {activeReportTemplate && (
-        <div className="relative w-full min-h-[100dvh] sm:min-h-[860px] flex flex-col justify-between overflow-hidden p-0 m-0">
+        <div className="relative w-full max-lg:flex-1 max-lg:min-h-0 max-lg:h-full lg:min-h-[860px] flex flex-col justify-between overflow-hidden p-0 m-0">
           
           {/* LAYER 1: REAR LAYER (ПАНОРАМНОЕ ОКНО МОСТИКА, УВЕЛИЧЕННЫЙ 3D САУРН & ЗОЛОТЫЕ ДУГИ) */}
           <div 
@@ -4182,161 +3875,61 @@ ${authorDutiesText}`;
 
             {/* Satellites Orbiting around Planet */}
             <div className="absolute top-1/4 right-1/3 w-3 h-3 rounded-full bg-amber-300 shadow-[0_0_15px_#E7C768] animate-pulse" />
-            <div className="absolute bottom-1/3 left-1/4 w-2 h-2 rounded-full bg-cyan-300 shadow-[0_0_12px_#38BDF8] animate-ping opacity-75" />
+            <div className="absolute bottom-1/3 left-1/4 w-2 h-2 rounded-full bg-[#F4EE8E] shadow-[0_0_12px_#E7C768] animate-ping opacity-75" />
 
             {/* Golden Scanning Arcs */}
             <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[780px] h-[780px] rounded-full border border-amber-400/10 border-t-amber-400/40 animate-spin opacity-40 pointer-events-none" />
           </div>
 
-
-          {/* LAYER 2: TOP HUD HEADER (ФИО, АВАТАР, ДОЛЖНОСТЬ, ДАТА И СМЕНА, ПРОГРЕСС %) */}
-          <div className="relative z-20 px-2 sm:px-4 py-2 sm:py-3 max-w-5xl mx-auto w-full flex flex-col items-center gap-2">
-            <div className={`w-full flex flex-row items-center justify-between gap-2 sm:gap-4 p-2.5 sm:p-5 rounded-2xl sm:rounded-3xl border-2 backdrop-blur-xl shadow-2xl ${
-              isLightTheme ? 'bg-white/80 border-amber-300 text-zinc-900' : 'bg-zinc-950/80 border-amber-400/60 text-white'
-            }`}>
-              {/* Left: Back button + Avatar + Name + Position */}
-              <div className="flex items-center gap-2 sm:gap-4 min-w-0">
-                <button
-                  onClick={handleBackToTemplates}
-                  className="p-2 sm:p-2.5 rounded-xl sm:rounded-2xl bg-amber-500/20 border border-amber-400/40 text-[#F4EE8E] hover:bg-amber-400 hover:text-amber-950 transition-all cursor-pointer shrink-0"
-                  title="Вернуться к выбору журналов"
-                >
-                  <ArrowLeft size={18} className="sm:w-5 sm:h-5" />
-                </button>
-
-                {/* Avatar */}
-                <img
-                  src={getUserAvatar(currentUser)}
-                  alt={currentUser?.name || "Пользователь"}
-                  referrerPolicy="no-referrer"
-                  onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).src = "https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNH08O04SHj81IQIKA10cCh5RQwB2Ayh-Ax8JKhUZEyQlNS0sKx1iPW8KAQoGB2gcLjRPMjQ4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png";
-                  }}
-                  className="w-10 h-10 sm:w-20 sm:h-20 rounded-xl sm:rounded-3xl border-2 border-amber-400 object-cover shadow-[0_0_20px_rgba(244,238,142,0.4)] shrink-0"
-                />
-
-                <div className="space-y-0.5 sm:space-y-1 text-left min-w-0">
-                  <h2 className="text-xs sm:text-xl font-black uppercase tracking-wide truncate">
-                    {currentUser?.name || 'Алексей Иванов'}
-                  </h2>
-                  <div className="flex flex-wrap items-center gap-1 sm:gap-2 text-[10px] sm:text-xs font-mono">
-                    <span className="px-1.5 sm:px-2.5 py-0.5 rounded-md sm:rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-300 font-bold truncate">
-                      {currentUser?.position || 'Главный смены'}
-                    </span>
-                    <span className="opacity-80 font-bold hidden sm:inline">
-                      {new Date().toLocaleDateString('ru-RU')} • Смена: 08:00—18:00
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Right: Progress in % */}
-              <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-                <div className="text-right space-y-0.5 sm:space-y-1">
-                  <div className="text-[10px] sm:text-xs font-mono font-bold">
-                    <span className="opacity-70 hidden sm:inline">Прогресс: </span>
-                    <span className="text-amber-400 font-black text-xs sm:text-sm">{progressPercent}%</span>
-                  </div>
-                  <div className={`w-20 sm:w-36 h-2 sm:h-2.5 rounded-full overflow-hidden border ${
-                    isLightTheme ? 'bg-amber-100 border-amber-300' : 'bg-zinc-900 border-amber-500/30'
-                  }`}>
-                    <div
-                      className="h-full bg-gradient-to-r from-amber-500 via-[#E7C768] to-[#F4EE8E] transition-all duration-500"
-                      style={{ width: `${progressPercent}%` }}
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Centered Report Title across full width right below header block */}
-            <div className={`w-full py-1.5 sm:py-2 px-3 sm:px-4 rounded-xl sm:rounded-2xl border backdrop-blur-xl shadow-lg flex items-center justify-between gap-3 ${
-              isLightTheme ? 'bg-amber-100/90 border-amber-300 text-amber-950' : 'bg-zinc-950/80 border-amber-400/50 text-[#F4EE8E]'
-            }`}>
-              <h1 className="text-xs sm:text-base font-black uppercase tracking-wider truncate flex-1">
-                📋 {activeReportTemplate.title}
-              </h1>
-
-              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                {/* Previous Accepted AI Plan Button */}
-                {matchedPreviousPlan && matchedPreviousPlan.items.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setIsPreviousPlanModalOpen(true)}
-                    className={`min-h-[38px] px-2.5 sm:px-3 py-1 rounded-xl border text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                      isLightTheme
-                        ? 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-950 shadow-sm'
-                        : 'bg-[#1A0F02] hover:bg-amber-500/20 border-amber-400/60 text-[#F4EE8E] shadow-[0_0_15px_rgba(244,238,142,0.2)]'
-                    }`}
-                    title={`Принятый план ИИ (${matchedPreviousPlan.periodLabel})`}
-                  >
-                    <CheckSquare size={14} className="shrink-0 text-amber-500" />
-                    <span className="hidden sm:inline">План ИИ</span>
-                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/20 border border-amber-400/40">
-                      {matchedPreviousPlan.completedCount}/{matchedPreviousPlan.totalCount}
-                    </span>
-                  </button>
-                )}
-
-                {/* User Personal Presets / Saved Templates Button */}
-                <button
-                  type="button"
-                  onClick={() => setIsPresetsModalOpen(true)}
-                  className={`min-h-[38px] px-2.5 sm:px-3 py-1 rounded-xl border text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                    isLightTheme
-                      ? 'bg-white hover:bg-amber-50 border-amber-300 text-amber-950 shadow-sm'
-                      : 'bg-[#1A0F02] hover:bg-amber-500/10 border-amber-400/50 text-[#F4EE8E] shadow-[0_0_15px_rgba(244,238,142,0.15)]'
-                  }`}
-                  title="Мои личные шаблоны заполнения (для текущего пользователя)"
-                >
-                  <Bookmark size={14} className="shrink-0 text-amber-500" />
-                  <span className="hidden sm:inline">Личный шаблон</span>
-                  {userPresets.length > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/20 text-amber-950 dark:text-[#F4EE8E] border border-amber-400/40">
-                      {userPresets.length}
-                    </span>
-                  )}
-                </button>
-
-                {/* AI Auto-fill trigger button */}
-                <button
-                  type="button"
-                  onClick={() => setIsAIAutofillModalOpen(true)}
-                  className={`min-h-[38px] px-3 py-1 rounded-xl border text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                    isLightTheme
-                      ? 'bg-amber-400 hover:bg-amber-500 border-amber-500 text-amber-950'
-                      : 'bg-gradient-to-r from-[#F4EE8E] to-[#E7C768] text-amber-950 border-amber-300 shadow-[0_0_15px_rgba(244,238,142,0.3)] hover:brightness-110'
-                  }`}
-                  title="Автозаполнение ИИ"
-                >
-                  <Sparkles size={14} className="shrink-0" />
-                  <span className="hidden sm:inline">Автозаполнение ИИ</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Draft restored notification banner */}
-            {draftRestoredNotice && (
-              <div className={`w-full py-1.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 animate-fadeIn ${
-                isLightTheme ? 'bg-amber-100 border-amber-300 text-amber-950' : 'bg-amber-500/20 border-amber-400/40 text-[#F4EE8E]'
-              }`}>
-                <span className="flex items-center gap-1.5">
-                  <CheckCircle2 size={14} className="text-amber-500 shrink-0" />
-                  <span>{draftRestoredNotice}</span>
-                </span>
-                <button
-                  onClick={() => setDraftRestoredNotice(null)}
-                  className="p-1 hover:opacity-75 cursor-pointer text-xs"
-                >
-                  <X size={14} />
-                </button>
-              </div>
+          <RaportFillingTopBar
+            isLightTheme={isLightTheme}
+            reportTitle={activeReportTemplate.title}
+            employeeName={currentUser?.name || 'Сотрудник'}
+            employeePosition={currentUser?.position || 'Главный смены'}
+            employeeAvatarUrl={getUserAvatar(currentUser)}
+            progressPercent={progressPercent}
+            answeredCount={answeredFieldsCount}
+            totalCount={totalFieldsCount}
+            missingRequiredCount={missingRequiredFields.length}
+            missingMorningReport={Boolean(planProgress?.missingMorningReport)}
+            isMorningTemplate={String(activeReportTemplate.type).toUpperCase() === 'PLAN_DAY'}
+            hasMorningTemplateAvailable={templates.some(
+              (t) =>
+                String(t.id) === String(planProgress?.calculator?.morning_report_template_id) ||
+                String(t.type).toUpperCase() === 'PLAN_DAY'
             )}
-          </div>
-
+            matchedPlanCounts={
+              matchedPreviousPlan && matchedPreviousPlan.items.length > 0
+                ? {
+                    completedCount: matchedPreviousPlan.completedCount,
+                    totalCount: matchedPreviousPlan.totalCount,
+                    periodLabel: matchedPreviousPlan.periodLabel,
+                  }
+                : null
+            }
+            userPresetsCount={userPresets.length}
+            draftRestoredNotice={draftRestoredNotice}
+            onDismissDraftNotice={() => setDraftRestoredNotice(null)}
+            onBack={handleBackToTemplates}
+            onOpenMorningReport={() => {
+              const moTpl = templates.find(
+                (t) =>
+                  String(t.id) === String(planProgress?.calculator?.morning_report_template_id) ||
+                  String(t.type).toUpperCase() === 'PLAN_DAY'
+              );
+              if (moTpl) {
+                setActiveReportTemplate(moTpl);
+                setCurrentStepIndex(0);
+              }
+            }}
+            onOpenPreviousPlan={() => setIsPreviousPlanModalOpen(true)}
+            onOpenPresets={() => setIsPresetsModalOpen(true)}
+            onOpenAiAutofill={() => setIsAIAutofillModalOpen(true)}
+            onShowInfo={(info) => setActiveIconInfo(info)}
+          />
 
           {/* LAYER 3: MIDDLE LAYER (3D ВЕРТИКАЛЬНАЯ КАРУСЕЛЬ С КВАДРАТНЫМИ КРИСТАЛЛИЧЕСКИМИ ПЛАСТИНАМИ) */}
-          <div className="relative z-20 flex-1 flex flex-col items-center justify-center p-0 max-w-5xl mx-auto w-full my-0 sm:my-2">
+          <div className="relative z-20 flex-1 min-h-0 flex flex-col items-center justify-center p-0 max-w-5xl mx-auto w-full my-0 overflow-hidden">
             
             {/* Right Side Navigation Stack (Transparent Container) */}
             <div className="absolute right-1 sm:right-[calc(50%-240px-3.5rem)] top-1/2 -translate-y-1/2 z-40 flex flex-col items-center gap-1 sm:gap-2 bg-transparent p-1">
@@ -4792,49 +4385,17 @@ ${authorDutiesText}`;
           ) : (
 
               /* ACTIVE STEP CARD (3D ВЕРТИКАЛЬНАЯ КАРУСЕЛЬ С КВАДРАТНЫМИ КРИСТАЛЛИЧЕСКИМИ ПЛАСТИНАМИ) */
-              <div className="relative w-full flex flex-col items-center">
-                {planProgress?.missingMorningReport && String(activeReportTemplate.type).toUpperCase() !== 'PLAN_DAY' && (
-                  <div className={`mb-2 w-full max-w-2xl px-3.5 py-2.5 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm backdrop-blur-md ${
-                    isLightTheme ? 'border-amber-900/50 text-amber-950 bg-amber-100/75' : 'border-amber-400/70 text-[#F4EE8E] bg-[#1A0F02]/80'
-                  }`}>
-                    <div className="flex items-start gap-2 font-semibold">
-                      <AlertCircle size={18} className="shrink-0 mt-0.5" />
-                      <span>
-                        Сегодня еще не сдан утренний отчет! Для начисления оклада по отработанному времени сначала подайте утренний рапорт.
-                      </span>
-                    </div>
-                    {(() => {
-                      const moTpl = templates.find(
-                        (t) =>
-                          String(t.id) === String(planProgress?.calculator?.morning_report_template_id) ||
-                          String(t.type).toUpperCase() === 'PLAN_DAY'
-                      );
-                      if (!moTpl) return null;
-                      return (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveReportTemplate(moTpl);
-                            setCurrentStepIndex(0);
-                          }}
-                          className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#FFF8B4] via-[#D4AF37] to-[#AA7C11] text-amber-950 font-bold text-sm shrink-0 cursor-pointer"
-                        >
-                          Открыть утренний отчет
-                        </button>
-                      );
-                    })()}
-                  </div>
-                )}
-
+              <div className="relative w-full flex-1 min-h-0 flex flex-col items-center justify-center overflow-hidden">
                 {/* 3D PERSPECTIVE CAROUSEL FOR REPORT FILLING PAGES */}
                 <div 
-                  className="relative w-full h-[calc(100dvh-200px)] min-h-[360px] max-h-[620px] sm:h-[620px] flex items-center justify-center select-none"
-                  style={{ perspective: '1200px' }}
+                  className="relative w-full flex-1 min-h-0 h-full lg:h-[600px] flex items-center justify-center select-none overflow-hidden"
+                  style={{ perspective: '1200px', touchAction: 'none' }}
                   onTouchStart={(e) => {
+                    if (isEditableElementFocused(e.target)) return;
                     touchStartYRef.current = e.touches[0].clientY;
                   }}
                   onTouchEnd={(e) => {
-                    if (touchStartYRef.current !== null) {
+                    if (touchStartYRef.current !== null && !isEditableElementFocused(e.target)) {
                       const deltaY = touchStartYRef.current - e.changedTouches[0].clientY;
                       if (Math.abs(deltaY) > 30) {
                         if (deltaY > 0) handleNextStep();
@@ -4844,6 +4405,7 @@ ${authorDutiesText}`;
                     touchStartYRef.current = null;
                   }}
                   onWheel={(e) => {
+                    if (isEditableElementFocused(e.target)) return;
                     const now = Date.now();
                     if (now - lastWheelTimeRef.current < 200) return;
                     if (Math.abs(e.deltaY) > 10) {
@@ -4869,8 +4431,9 @@ ${authorDutiesText}`;
                     let opacity = 1;
                     let rotateX = 0;
                     let zIndex = 30;
+                    const step1Y = isCompactViewport ? 118 : 140;
+                    const step2Y = isCompactViewport ? 205 : 250;
 
-                    // MATCHES EXACT SAME VERTICAL OFFSET SPACING AS MAIN PLANET PAGE
                     if (offset === 0) {
                       translateY = 0;
                       scale = 1;
@@ -4878,25 +4441,25 @@ ${authorDutiesText}`;
                       rotateX = 0;
                       zIndex = 30;
                     } else if (offset === -1) {
-                      translateY = -140;
+                      translateY = -step1Y;
                       scale = 0.78;
                       opacity = 0.85;
                       rotateX = 10;
                       zIndex = 20;
                     } else if (offset === -2) {
-                      translateY = -250;
+                      translateY = -step2Y;
                       scale = 0.52;
                       opacity = 0.7;
                       rotateX = 20;
                       zIndex = 10;
                     } else if (offset === 1) {
-                      translateY = 140;
+                      translateY = step1Y;
                       scale = 0.78;
                       opacity = 0.85;
                       rotateX = -10;
                       zIndex = 20;
                     } else if (offset === 2) {
-                      translateY = 250;
+                      translateY = step2Y;
                       scale = 0.52;
                       opacity = 0.7;
                       rotateX = -20;
@@ -4922,14 +4485,13 @@ ${authorDutiesText}`;
                           zIndex: zIndex,
                           transition: 'all 0.4s cubic-bezier(0.25, 0.8, 0.25, 1)'
                         }}
-                        className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 group cursor-pointer w-[96%] max-w-[480px] min-h-[320px] max-h-[calc(100dvh-210px)] sm:max-h-[560px] h-auto shrink-0 select-none flex flex-col justify-between"
+                        className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 group cursor-pointer w-[92%] max-w-[460px] min-h-[280px] max-h-[82%] sm:max-h-[540px] h-auto shrink-0 select-none flex flex-col justify-between"
                       >
                         {/* 
                           SQUARE MATTE CRYSTALLINE PLATE (SVG DRAWING FRAME & FROSTED BACKDROP)
-                          Width is 96% (2% side margins), height scales dynamically up to screen boundary
                         */}
-                        <div className={`relative w-full h-full min-h-[320px] max-h-[calc(100dvh-210px)] sm:max-h-[560px] rounded-[2rem] sm:rounded-[2.5rem] overflow-hidden p-4 sm:p-6 flex flex-col justify-between backdrop-blur-xl shadow-[0_20px_50px_rgba(0,0,0,0.6)] [will-change:transform] ${
-                          isLightTheme ? 'bg-amber-50/90 text-zinc-900' : 'bg-[#1A0F02]/40 text-amber-100'
+                        <div className={`relative w-full h-full min-h-[280px] max-h-[82dvh] sm:max-h-[540px] rounded-[2rem] sm:rounded-[2.5rem] overflow-hidden p-4 sm:p-6 flex flex-col justify-between backdrop-blur-xl shadow-[0_20px_50px_rgba(0,0,0,0.45)] [will-change:transform] ${
+                          isLightTheme ? 'bg-[#FFFBF5]/75 text-amber-950' : 'bg-[#1A0F02]/45 text-amber-100'
                         }`}>
                           
                           {/* SVG Crystal Frame & Chamfered Edge Overlay */}
@@ -6529,6 +6091,13 @@ ${authorDutiesText}`;
             );
           }
         }}
+      />
+
+      {/* Icon Long-Press / Right-Click Info Modal */}
+      <IconInfoModal
+        info={activeIconInfo}
+        isLightTheme={isLightTheme}
+        onClose={() => setActiveIconInfo(null)}
       />
     </div>
   );
