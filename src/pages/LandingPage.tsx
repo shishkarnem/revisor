@@ -693,9 +693,9 @@ export default function LandingPage({ onNavigate, onOpenLoginModal, currentUser 
           sameAs: ['https://ii-rr.online/', 'https://t.me/SAV_AI'],
           logo: {
             '@type': 'ImageObject',
-            url: `${origin}/favicon-192.png`,
-            width: 192,
-            height: 192
+            url: 'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGNjO04SHD8GHjUsO189BgAAQTVZKRhQHAVJFUoZEyQqNS0sKx1iPW8KBggIdgUjExITMzg4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png',
+            width: 766,
+            height: 753
           },
           email: 'info@arenda-ropa.com'
         },

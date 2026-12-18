@@ -8,6 +8,7 @@ import { SystemAdminGoogleSheetsLoggingCard } from '../components/raport/SystemA
 import { AcademyAdminEditor } from '../components/academy/AcademyAdminEditor';
 import { SystemAdminModerationPanel } from '../components/comms/SystemAdminModerationPanel';
 import { SystemAdminFooterEcosystemPanel } from '../components/admin/SystemAdminFooterEcosystemPanel';
+import { SystemAdminDbMirrorPanel } from '../components/admin/mirror/SystemAdminDbMirrorPanel';
 import { broadcastAppVersionUpdate } from '../hooks/useAppVersion';
 import { loadAndInitYandexMetrika, resetYandexMetrikaCache } from '../utils/seo/yandexMetrika';
 import { 
@@ -15,7 +16,7 @@ import {
   RefreshCw, Zap, Clock, ShieldCheck, Check, X, AlertCircle, Play, Server,
   LayoutGrid, TableProperties, BarChart3, Package, Download, Upload, FileSpreadsheet,
   Sun, Moon, Lock, LogOut, CheckCircle2, TrendingUp, DollarSign, Award, Layers, BookOpen, FileText, HardDrive,
-  Globe, GraduationCap, MessageSquare
+  Globe, GraduationCap, MessageSquare, ArrowLeftRight
 } from 'lucide-react';
 
 interface SystemAdminPageProps {
@@ -400,6 +401,7 @@ export default function SystemAdminPage({ currentPath, onNavigate }: SystemAdmin
   else if (path === '/system-admin/protalk' || path === '/system-admin/logging' || path === '/system-admin/sheets') activeNavPath = '/system-admin/protalk';
   else if (path === '/system-admin/moderation' || path.startsWith('/system-admin/moderation')) activeNavPath = '/system-admin/moderation';
   else if (path === '/system-admin/ecosystem' || path === '/system-admin/footer' || path.startsWith('/system-admin/ecosystem')) activeNavPath = '/system-admin/ecosystem';
+  else if (path === '/system-admin/mirror' || path.startsWith('/system-admin/mirror')) activeNavPath = '/system-admin/mirror';
   else activeNavPath = '/system-admin';
 
   // Auto-select corresponding domain PostgreSQL BD ProTalk table when navigating between pages
@@ -428,11 +430,14 @@ export default function SystemAdminPage({ currentPath, onNavigate }: SystemAdmin
       fetchTableData('chat_moderation_config');
     } else if (activeNavPath === '/system-admin/ecosystem') {
       fetchTableData('footer_ecosystem_products');
+    } else if (activeNavPath === '/system-admin/mirror') {
+      fetchTableData('db_mirror_outbox');
     }
   }, [activeNavPath]);
 
   const navItems = [
     { path: '/system-admin', label: `Таблицы PostgreSQL BD ProTalk (${tables.length})`, icon: Table },
+    { path: '/system-admin/mirror', label: 'Зеркало БД (db ↔ db2)', icon: ArrowLeftRight },
     { path: '/system-admin/ecosystem', label: 'Подвал & Экосистема', icon: Layers },
     { path: '/system-admin/academy', label: 'Академия & Инструкции', icon: GraduationCap },
     { path: '/system-admin/moderation', label: 'Модерация чатов (763)', icon: MessageSquare },
@@ -1439,6 +1444,21 @@ export default function SystemAdminPage({ currentPath, onNavigate }: SystemAdmin
             }}
           />
           {renderEmbeddedTableEditor('Таблица кнопок подвала (footer_ecosystem_products) в PostgreSQL BD ProTalk')}
+        </div>
+      )}
+
+      {/* PAGE 13: `/system-admin/mirror` -> Dual DB Mirror Monitor (db <-> db2) */}
+      {activeNavPath === '/system-admin/mirror' && (
+        <div className="space-y-6">
+          <SystemAdminDbMirrorPanel
+            isDarkTheme={isDarkTheme}
+            onSuccess={showToast}
+            onTablesUpdated={() => {
+              void fetchTables();
+              void fetchTableData('db_mirror_outbox');
+            }}
+          />
+          {renderEmbeddedTableEditor('Очередь синхронизации БД (db_mirror_outbox)')}
         </div>
       )}
 

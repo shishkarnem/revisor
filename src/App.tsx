@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion } from 'motion/react';
 import Header from './components/Header';
 import Footer from './components/Footer';
@@ -89,6 +89,10 @@ export default function App() {
     const p = window.location.pathname;
     return Boolean(cached && (detectStandalonePwa() || p.startsWith('/cabinet') || p === '/auth'));
   });
+
+  const handlePreloaderComplete = useCallback(() => {
+    setIsAppLoaded(true);
+  }, []);
 
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot'>('register');
@@ -725,7 +729,7 @@ export default function App() {
     }`}>
       {!isAppLoaded && (
         <AppPreloader 
-          onComplete={() => setIsAppLoaded(true)} 
+          onComplete={handlePreloaderComplete} 
           onTelegramUserLoaded={(user) => {
             handleUpdateUser(user);
             handleNavigate('/cabinet/profile');

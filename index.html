@@ -5,20 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     
     <!-- Favicon & Manifest -->
-    <link rel="icon" href="/favicon.ico" sizes="32x32 48x48" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
-    <link rel="icon" type="image/png" sizes="120x120" href="/favicon-120.png" />
-    <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png" />
-    <link rel="icon" type="image/png" sizes="512x512" href="/favicon-512.png" />
-    <link rel="apple-touch-icon" sizes="120x120" href="/apple-touch-icon-120x120.png" />
-    <link rel="apple-touch-icon" sizes="152x152" href="/apple-touch-icon-152x152.png" />
-    <link rel="apple-touch-icon" sizes="167x167" href="/apple-touch-icon-167x167.png" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="766x753" href="https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGNjO04SHD8GHjUsO189BgAAQTVZKRhQHAVJFUoZEyQqNS0sKx1iPW8KBggIdgUjExITMzg4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png" />
+    <link rel="apple-touch-icon" href="https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGNjO04SHD8GHjUsO189BgAAQTVZKRhQHAVJFUoZEyQqNS0sKx1iPW8KBggIdgUjExITMzg4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png" />
     <link rel="manifest" href="/site.webmanifest" />
     <link rel="yandex-tableau-widget" href="/yandex-tableau.json" />
     <meta name="msapplication-TileColor" content="#140A01" />
-    <meta name="msapplication-TileImage" content="/mstile-144x144.png" />
+    <meta name="msapplication-TileImage" content="https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGNjO04SHD8GHjUsO189BgAAQTVZKRhQHAVJFUoZEyQqNS0sKx1iPW8KBggIdgUjExITMzg4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png" />
     <meta name="msapplication-config" content="/browserconfig.xml" />
     <meta name="theme-color" content="#140A01" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -83,9 +76,9 @@
           ],
           "logo": {
             "@type": "ImageObject",
-            "url": "https://ii-rr.ru/favicon-192.png",
-            "width": 192,
-            "height": 192
+            "url": "https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGNjO04SHD8GHjUsO189BgAAQTVZKRhQHAVJFUoZEyQqNS0sKx1iPW8KBggIdgUjExITMzg4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png",
+            "width": 766,
+            "height": 753
           },
           "email": "info@arenda-ropa.com"
         },
@@ -174,11 +167,23 @@
       ]
     }
     </script>
+    <style id="pre-paint-theme">
+      html, body {
+        background-color: #140A01;
+        color: #FFFFFF;
+        margin: 0;
+      }
+      html.theme-light, html.theme-light body {
+        background-color: #FFFBF5;
+        color: #43301b;
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>
     <script>
       (function () {
+        window.__rrAppMounted = false;
         window.__rrDeferredInstallPrompt = null;
         window.addEventListener('beforeinstallprompt', function (e) {
           e.preventDefault();
@@ -189,6 +194,79 @@
           window.__rrDeferredInstallPrompt = null;
           window.dispatchEvent(new CustomEvent('rr-pwa-install-prompt-changed'));
         });
+
+        var RECOVER_KEY = 'rr_boot_recover_ts';
+        function showInlineFallback() {
+          var root = document.getElementById('root');
+          if (!root || root.childElementCount > 0) return;
+          root.innerHTML =
+            '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;background:#140A01;color:#F4EE8E;font-family:sans-serif;">' +
+            '<div style="max-width:420px;width:100%;border:1px solid rgba(231,199,104,0.45);border-radius:24px;padding:24px;text-align:center;box-shadow:0 0 30px rgba(244,238,142,0.2);">' +
+            '<h2 style="margin:0 0 8px 0;font-size:18px;font-weight:700;color:#FFFFFF;">Обновление приложения</h2>' +
+            '<p style="margin:0 0 18px 0;font-size:14px;line-height:1.5;color:#F4EE8E;">Версия сайта обновилась на сервере. Нажмите кнопку ниже, чтобы загрузить актуальную версию.</p>' +
+            '<button type="button" onclick="window.location.reload()" style="width:100%;min-height:44px;border-radius:12px;border:1px solid #E7C768;background:linear-gradient(90deg,#FFF8B4,#D4AF37,#AA7C11);color:#1A0F02;font-weight:700;font-size:14px;cursor:pointer;">Обновить страницу</button>' +
+            '</div></div>';
+        }
+
+        function recoverFromStaleDeploy() {
+          if (window.__rrAppMounted) return;
+          try {
+            var last = Number(sessionStorage.getItem(RECOVER_KEY) || 0);
+            if (Date.now() - last < 15000) {
+              showInlineFallback();
+              return;
+            }
+            sessionStorage.setItem(RECOVER_KEY, String(Date.now()));
+          } catch (_e) {
+            showInlineFallback();
+            return;
+          }
+
+          var tasks = [];
+          if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+            tasks.push(
+              navigator.serviceWorker.getRegistrations().then(function (regs) {
+                return Promise.all(regs.map(function (r) { return r.unregister(); }));
+              }).catch(function () {})
+            );
+          }
+          if ('caches' in window && caches.keys) {
+            tasks.push(
+              caches.keys().then(function (keys) {
+                return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+              }).catch(function () {})
+            );
+          }
+          Promise.all(tasks).finally(function () {
+            try {
+              var u = new URL(window.location.href);
+              u.searchParams.set('_r', String(Date.now()));
+              window.location.replace(u.toString());
+            } catch (_e2) {
+              window.location.reload();
+            }
+          });
+        }
+
+        window.addEventListener('error', function (evt) {
+          if (window.__rrAppMounted) return;
+          var target = evt && evt.target;
+          if (target && (target.tagName === 'SCRIPT' || target.tagName === 'LINK')) {
+            var url = target.src || target.href || '';
+            if (url.indexOf('/assets/') !== -1) {
+              recoverFromStaleDeploy();
+            }
+          }
+        }, true);
+
+        setTimeout(function () {
+          if (!window.__rrAppMounted) {
+            var root = document.getElementById('root');
+            if (!root || root.childElementCount === 0) {
+              recoverFromStaleDeploy();
+            }
+          }
+        }, 4500);
       })();
     </script>
     <script type="module" src="/src/main.tsx"></script>

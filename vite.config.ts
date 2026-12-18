@@ -14,28 +14,7 @@ export default defineConfig(() => {
         injectRegister: null,
         manifest: false,
         includeAssets: [
-          'favicon.ico',
-          'apple-touch-icon.png',
-          'apple-touch-icon-120x120.png',
-          'apple-touch-icon-152x152.png',
-          'apple-touch-icon-167x167.png',
           'icon.svg',
-          'favicon-48.png',
-          'favicon-120.png',
-          'favicon-192.png',
-          'favicon-512.png',
-          'pwa-192x192.png',
-          'pwa-512x512.png',
-          'pwa-maskable-192x192.png',
-          'pwa-maskable-512x512.png',
-          'pwa-maskable-512.png',
-          'mstile-70x70.png',
-          'mstile-144x144.png',
-          'mstile-150x150.png',
-          'mstile-310x150.png',
-          'mstile-310x310.png',
-          'yandex-tableau-logo.png',
-          'og-banner.png',
           'sw-push.js',
         ],
         workbox: {
@@ -43,7 +22,7 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           skipWaiting: true,
           clientsClaim: true,
-          globPatterns: ['**/*.{js,css,ico,png,svg,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,svg,woff,woff2}'],
           globIgnores: ['**/dev-dist/**'],
           importScripts: ['/sw-push.js'],
           navigateFallback: null,
@@ -101,9 +80,9 @@ export default defineConfig(() => {
       allowedHosts: true,
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modifyâfile watching is disabled to prevent flickering during agent edits.
-      hmr: process.env.DISABLE_HMR !== 'true',
-      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      hmr: process.env.DISABLE_HMR !== 'true' && process.env.ENABLE_VITE_HMR === 'true',
+      // Disable file watching when HMR is disabled to save CPU during agent edits.
+      watch: (process.env.DISABLE_HMR === 'true' || process.env.ENABLE_VITE_HMR !== 'true') ? null : {},
     },
     build: {
       modulePreload: false,

@@ -1,5 +1,6 @@
 import { sendTelegramRichMessage } from '../../utils/telegramProxy';
 import { callProTalkAi } from '../../../server/protalk';
+import { claimHourlyDedupSlot, insertInAppNotificationOnce } from '../dedup/notificationGuard';
 import {
   OffboardingOptions,
   OffboardingStageKey,
@@ -831,21 +832,16 @@ export async function executeOffboardingStage(
       const notifId = `notif_offboard_${job.id}_${rId}`;
       const existingNotif = await db.get(`SELECT id FROM notifications WHERE id = ? LIMIT 1`, [notifId]);
       if (!existingNotif) {
-        await db
-          .run(
-            `INSERT INTO notifications (id, user_id, "userId", title, message, type, is_read, "isRead", timestamp, created_at, "actionUrl")
-             VALUES (?, ?, ?, ?, ?, 'offboarding', 0, 0, ?, ?, '/cabinet/employees')`,
-            [
-              notifId,
-              rId,
-              rId,
-              `Передача дел завершена: ${targetName}`,
-              handoverBrief.slice(0, 1000),
-              nowIso,
-              nowIso,
-            ]
-          )
-          .catch(() => {});
+        await insertInAppNotificationOnce(db, {
+          id: notifId,
+          userId: String(rId),
+          title: `Передача дел завершена: ${targetName}`,
+          message: handoverBrief.slice(0, 1000),
+          type: 'offboarding',
+          actionUrl: '/cabinet/employees',
+          dedupKey: `offboard_inapp:${job.id}:${rId}`,
+          ttlSeconds: 3600,
+        });
       }
     }
 
@@ -866,10 +862,19 @@ export async function executeOffboardingStage(
       );
 
       for (const chatId of tgChatTargets) {
+        const tgClaim = await claimHourlyDedupSlot(db, `offboard_tg:${job.id}:${chatId}`, {
+          kind: 'offboarding_tg',
+          target: chatId,
+          ttlSeconds: 3600,
+        });
+        if (!tgClaim.allowed) continue;
+
         await sendTelegramRichMessage({
           chatId,
           markdown: `📋 *Каскадное увольнение и передача дел завершены*\n\nСотрудник: *${targetName}*\n\n${handoverBrief.slice(0, 2800)}`,
           botToken,
+          dedupKey: `offboard_tg:${job.id}`,
+          dedupTtlSeconds: 3600,
         }).catch(() => {});
       }
     }

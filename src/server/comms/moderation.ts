@@ -1,5 +1,6 @@
 import { getDb, type PgDbAdapter } from '../../db/initDb';
 import { ensureCommsSchema } from './schema';
+import { sanitizeProTalkText } from '../../../server/protalkSanitizer';
 
 export const DEFAULT_COMMS_MODERATION_SHEET_URL =
   'https://docs.google.com/spreadsheets/d/1Wjtso1KaGm6pdaBtk6GYhsvmjjZ3Trh9asLmc95peg4/edit?usp=sharing';
@@ -296,8 +297,8 @@ export async function moderateCompanyMessage(options: {
     DEFAULT_COMMS_MODERATION_INSTRUCTION;
 
   const args: Record<string, any> = {
-    text: cleanText || 'Проверка прикрепленного изображения в рабочем чате.',
-    instruction: finalInstruction,
+    text: sanitizeProTalkText(cleanText) || 'Проверка прикрепленного изображения в рабочем чате.',
+    instruction: sanitizeProTalkText(finalInstruction),
     options: config.options || 'Отказ::no;;Согласие::yes',
     decision_type: config.decision_type || 'choice',
     ai_model: config.ai_model || '~typesafe/jev-latest',

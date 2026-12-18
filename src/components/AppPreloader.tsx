@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Sparkles, CheckCircle2, ArrowRight } from 'lucide-react';
 
 interface AppPreloaderProps {
@@ -30,6 +30,10 @@ export default function AppPreloader({ onComplete, onTelegramUserLoaded }: AppPr
   const [statusText, setStatusText] = useState('Загрузка графических ресурсов...');
   const [isSuccess, setIsSuccess] = useState(false);
   const [isDone, setIsDone] = useState(false);
+  const onCompleteRef = useRef(onComplete);
+  useEffect(() => {
+    onCompleteRef.current = onComplete;
+  }, [onComplete]);
 
   // Check if running inside Telegram MiniApp
   const tgWebApp = typeof window !== 'undefined' ? (window as any).Telegram?.WebApp : undefined;
@@ -106,7 +110,7 @@ export default function AppPreloader({ onComplete, onTelegramUserLoaded }: AppPr
         setIsDone(true);
         setTimeout(() => {
           if (mounted) {
-            onComplete();
+            onCompleteRef.current();
           }
         }, 400);
       }, 600);
@@ -148,12 +152,12 @@ export default function AppPreloader({ onComplete, onTelegramUserLoaded }: AppPr
       mounted = false;
       clearTimeout(timeout);
     };
-  }, [onComplete, isInsideTelegram]);
+  }, [isInsideTelegram]);
 
   const handleSkip = () => {
     setIsDone(true);
     setTimeout(() => {
-      onComplete();
+      onCompleteRef.current();
     }, 200);
   };
 

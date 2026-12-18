@@ -6,14 +6,21 @@
 let schemaEnsured = false;
 let schemaEnsurePromise: Promise<void> | null = null;
 
-async function ensureColumns(db: any, tableName: string, columns: Array<{ name: string; ddl: string }>) {
+async function ensureColumns(
+  db: any,
+  tableName: string,
+  columns: Array<{ name: string; ddl: string }>
+): Promise<boolean> {
   try {
     const existing = await db.all(`PRAGMA table_info("${tableName}")`);
-    const existingNames = new Set((existing || []).map((c: any) => String(c.name || '').toLowerCase()));
+    if (!Array.isArray(existing) || existing.length === 0) {
+      return false;
+    }
+    const existingNames = new Set(existing.map((c: any) => String(c.name || '').toLowerCase()));
     for (const col of columns) {
       if (!existingNames.has(col.name.toLowerCase())) {
         try {
-          await db.exec(`ALTER TABLE ${tableName} ADD COLUMN ${col.ddl}`);
+          await db.exec(`ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS ${col.ddl}`);
         } catch (err: any) {
           const msg = String(err?.message || err);
           if (!/already exists|duplicate column/i.test(msg)) {
@@ -22,8 +29,10 @@ async function ensureColumns(db: any, tableName: string, columns: Array<{ name: 
         }
       }
     }
+    return true;
   } catch (err: any) {
     console.warn(`[Revisor Schema] table_info failed for ${tableName}:`, err?.message || err);
+    return false;
   }
 }
 
@@ -33,7 +42,7 @@ export async function ensureRevisorSchema(db: any): Promise<void> {
 
   schemaEnsurePromise = (async () => {
     try {
-      await ensureColumns(db, 'projects', [
+      const projectsOk = await ensureColumns(db, 'projects', [
         { name: 'autonomy_mode', ddl: "autonomy_mode TEXT DEFAULT 'controller'" },
         { name: 'check_cadence', ddl: "check_cadence TEXT DEFAULT 'daily'" },
         { name: 'quiet_hours_start', ddl: "quiet_hours_start TEXT DEFAULT '21:00'" },
@@ -42,7 +51,7 @@ export async function ensureRevisorSchema(db: any): Promise<void> {
         { name: 'timezone', ddl: "timezone TEXT DEFAULT 'Europe/Moscow'" }
       ]);
 
-      await ensureColumns(db, 'tasks', [
+      const tasksOk = await ensureColumns(db, 'tasks', [
         { name: 'autonomy_mode', ddl: 'autonomy_mode TEXT' },
         { name: 'check_cadence', ddl: 'check_cadence TEXT' },
         { name: 'risk_score', ddl: 'risk_score INTEGER DEFAULT 0' },
@@ -122,8 +131,10 @@ export async function ensureRevisorSchema(db: any): Promise<void> {
         );
       `);
 
-      schemaEnsured = true;
-      console.log('✅ Autonomous AI Revisor schema verified on PostgreSQL BD ProTalk.');
+      schemaEnsured = Boolean(projectsOk && tasksOk);
+      if (schemaEnsured) {
+        console.log('✅ Autonomous AI Revisor schema verified on PostgreSQL BD ProTalk.');
+      }
     } catch (err: any) {
       console.error('❌ [Revisor Schema] Migration error:', err?.message || err);
     } finally {

@@ -1,4 +1,5 @@
 import * as webpush from 'web-push';
+import { buildDedupHash, claimHourlyDedupSlot, releaseDedupSlot } from '../../../src/server/dedup/notificationGuard';
 
 export type PushCategory = 'reports' | 'motivation' | 'tasks' | 'system';
 
@@ -17,6 +18,9 @@ export interface SendPushPayload {
   url?: string;
   tag?: string;
   category?: PushCategory;
+  dedupKey?: string;
+  dedupTtlSeconds?: number;
+  skipHourlyDedup?: boolean;
 }
 
 let schemaReadyPromise: Promise<void> | null = null;
@@ -280,6 +284,23 @@ export async function sendWebPushToUser(
       return { ok: true, sentCount: 0, skippedReason: 'no_subscriptions' };
     }
 
+    let pushDedupKey = '';
+    let pushDedupToken: string | null = null;
+    if (!payload.skipHourlyDedup) {
+      pushDedupKey = payload.dedupKey
+        ? `push:${uid}:${payload.dedupKey}`
+        : `push_auto:${uid}:${payload.tag || buildDedupHash(`${cat}|${payload.title}|${payload.body}|${payload.url || ''}`)}`;
+      const claim = await claimHourlyDedupSlot(db, pushDedupKey, {
+        kind: 'webpush',
+        target: uid,
+        ttlSeconds: payload.dedupTtlSeconds ?? 3600
+      });
+      if (!claim.allowed) {
+        return { ok: true, sentCount: 0, skippedReason: 'hourly_dedup' };
+      }
+      pushDedupToken = claim.token;
+    }
+
     const bodyJson = JSON.stringify({
       title: String(payload.title || 'ИИ Ревизор').slice(0, 140),
       body: String(payload.body || '').slice(0, 320),
@@ -310,6 +331,10 @@ export async function sendWebPushToUser(
           console.warn('[WebPush] Send failure:', statusCode || err?.message);
         }
       }
+    }
+
+    if (sentCount === 0 && pushDedupKey && pushDedupToken) {
+      await releaseDedupSlot(db, pushDedupKey, pushDedupToken);
     }
 
     return { ok: true, sentCount };

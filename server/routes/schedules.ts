@@ -1332,13 +1332,15 @@ router.post("/ai-format", async (req, res) => {
     // Ensure all required columns exist in employee_schedules
     try {
       const sCols = await db.all('PRAGMA table_info("employee_schedules")');
-      const sColNames = sCols.map((c: any) => c.name);
-      if (!sColNames.includes('default_work_start')) await db.exec('ALTER TABLE employee_schedules ADD COLUMN default_work_start TEXT DEFAULT "09:00";');
-      if (!sColNames.includes('default_work_end')) await db.exec('ALTER TABLE employee_schedules ADD COLUMN default_work_end TEXT DEFAULT "18:00";');
-      if (!sColNames.includes('default_lunch_start')) await db.exec('ALTER TABLE employee_schedules ADD COLUMN default_lunch_start TEXT DEFAULT "13:00";');
-      if (!sColNames.includes('default_lunch_end')) await db.exec('ALTER TABLE employee_schedules ADD COLUMN default_lunch_end TEXT DEFAULT "14:00";');
-      if (!sColNames.includes('calendar_overrides')) await db.exec('ALTER TABLE employee_schedules ADD COLUMN calendar_overrides TEXT DEFAULT "{}";');
-      if (!sColNames.includes('cycle_start_date')) await db.exec('ALTER TABLE employee_schedules ADD COLUMN cycle_start_date TEXT DEFAULT "2026-01-01";');
+      if (Array.isArray(sCols) && sCols.length > 0) {
+        const sColNames = sCols.map((c: any) => String(c.name || '').toLowerCase());
+        if (!sColNames.includes('default_work_start')) await db.exec(`ALTER TABLE employee_schedules ADD COLUMN IF NOT EXISTS default_work_start TEXT DEFAULT '09:00';`);
+        if (!sColNames.includes('default_work_end')) await db.exec(`ALTER TABLE employee_schedules ADD COLUMN IF NOT EXISTS default_work_end TEXT DEFAULT '18:00';`);
+        if (!sColNames.includes('default_lunch_start')) await db.exec(`ALTER TABLE employee_schedules ADD COLUMN IF NOT EXISTS default_lunch_start TEXT DEFAULT '13:00';`);
+        if (!sColNames.includes('default_lunch_end')) await db.exec(`ALTER TABLE employee_schedules ADD COLUMN IF NOT EXISTS default_lunch_end TEXT DEFAULT '14:00';`);
+        if (!sColNames.includes('calendar_overrides')) await db.exec(`ALTER TABLE employee_schedules ADD COLUMN IF NOT EXISTS calendar_overrides TEXT DEFAULT '{}';`);
+        if (!sColNames.includes('cycle_start_date')) await db.exec(`ALTER TABLE employee_schedules ADD COLUMN IF NOT EXISTS cycle_start_date TEXT DEFAULT '2026-01-01';`);
+      }
     } catch (_) {}
 
     // 1. Prepare base date

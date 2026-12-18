@@ -16,9 +16,21 @@ import {
 } from './rssSchema';
 import { normalizeProTalkFileUrl } from './filestoreMigration';
 import {
+  acquireRewriteDbLock,
+  buildRssExternalActiveLockKey,
+  buildRssItemClaimLockKey,
+  buildRssRetryCooldownLockKey,
+  clearRssRewriteRetryState,
   computeRawContentHash,
   ensureBlogRssRewritePrompt,
+  getRssRewriteRetryCount,
+  incrementRssRewriteRetryCount,
+  releaseRewriteDbLock,
+  resolveAuthoritativeRssLockDb,
+  rewritePendingRssPostsBatch,
   rewriteRssArticleWithAi,
+  RSS_REWRITE_MAX_RETRIES,
+  RSS_REWRITE_RETRY_COOLDOWN_SEC,
 } from './rssRewriteService';
 import { extractBlogHashtags, mergeTagsWithHashtags } from '../../utils/blog/hashtags';
 
@@ -45,11 +57,17 @@ export interface SavRssSyncResult {
   error?: string;
 }
 
+export const SAV_RSS_AUTO_REWRITE_MAX_AGE_HOURS = 24;
+const SAV_RSS_SYNC_LOCK_KEY = 'sav_rss_sync_lock';
+const SAV_RSS_LAST_SYNC_AT_KEY = 'sav_rss_last_sync_at';
+
 export interface SavRssSyncOptions {
   limit?: number;
   category?: string;
   maxRewritesPerRun?: number;
   skipAiRewrite?: boolean;
+  minIntervalSeconds?: number;
+  forceSync?: boolean;
 }
 
 let lastSyncResult: SavRssSyncResult | null = null;
@@ -57,6 +75,15 @@ let syncInFlight: Promise<SavRssSyncResult> | null = null;
 
 export function getLastSavRssSyncResult(): SavRssSyncResult | null {
   return lastSyncResult;
+}
+
+function isFreshNewPostForAutoRewrite(publishedRaw: string): boolean {
+  if (!publishedRaw) return false;
+  const publishedMs = new Date(publishedRaw).getTime();
+  if (!Number.isFinite(publishedMs)) return false;
+  const ageMs = Date.now() - publishedMs;
+  const maxAgeMs = SAV_RSS_AUTO_REWRITE_MAX_AGE_HOURS * 3600 * 1000;
+  return ageMs <= maxAgeMs && ageMs >= -24 * 3600 * 1000;
 }
 
 function extractNodeText(val: unknown): string {
@@ -313,16 +340,38 @@ async function resolveRecordId(db: PgDbAdapter, externalId: string): Promise<str
 async function runSyncSavRssFeed(options?: SavRssSyncOptions): Promise<SavRssSyncResult> {
   const syncedAt = new Date().toISOString();
   const db = await getDb();
-  await ensureSavRssBlogSchema(db);
-  await ensureBlogRssRewritePrompt(db);
-  await replaceDefaultSavRssImageInDb(db);
+  const lockDb = await resolveAuthoritativeRssLockDb(db);
 
-  let fetched: { domain: string; feedUrl: string; xml: string; attempts: Array<{ url: string; status: string }> };
-  try {
-    fetched = await fetchRssXmlWithFailover(options);
-  } catch (err: any) {
-    const failedResult: SavRssSyncResult = {
-      success: false,
+  // Check authoritative DB-wide cooldown to avoid overlapping syncs across deploys/restarts/contours
+  const minIntervalSec = Number(options?.minIntervalSeconds || 0);
+  if (!options?.forceSync && minIntervalSec > 0) {
+    try {
+      const lastRow = await lockDb.get(`SELECT value FROM system_settings WHERE key = ?`, [SAV_RSS_LAST_SYNC_AT_KEY]);
+      const lastMs = Number(lastRow?.value || 0);
+      if (Number.isFinite(lastMs) && lastMs > 0 && Date.now() - lastMs < minIntervalSec * 1000) {
+        return {
+          success: true,
+          domain: null,
+          feedUrl: null,
+          added: 0,
+          updated: 0,
+          skipped: 0,
+          rewritten: 0,
+          rewriteErrors: 0,
+          totalItems: 0,
+          syncedAt,
+          attempts: [],
+        };
+      }
+    } catch {
+      // continue if table doesn't exist yet
+    }
+  }
+
+  const syncLockToken = await acquireRewriteDbLock(lockDb, SAV_RSS_SYNC_LOCK_KEY, 240);
+  if (!syncLockToken) {
+    return {
+      success: true,
       domain: null,
       feedUrl: null,
       added: 0,
@@ -333,60 +382,102 @@ async function runSyncSavRssFeed(options?: SavRssSyncOptions): Promise<SavRssSyn
       totalItems: 0,
       syncedAt,
       attempts: [],
-      error: err?.message || 'Ошибка загрузки RSS ленты SAV AI',
     };
-    lastSyncResult = failedResult;
-    return failedResult;
   }
 
-  const parser = new XMLParser({
-    ignoreAttributes: false,
-    attributeNamePrefix: '@_',
-    cdataPropName: '__cdata',
-    textNodeName: '#text',
-    trimValues: true,
-    parseTagValue: false,
-    isArray: (name) => name === 'item' || name === 'media:content' || name === 'category',
-  });
+  try {
+    const syncStamp = String(Date.now());
+    await lockDb
+      .run(
+        `INSERT INTO system_settings (key, value, updated_at)
+         VALUES (?, ?, CURRENT_TIMESTAMP)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP`,
+        [SAV_RSS_LAST_SYNC_AT_KEY, syncStamp]
+      )
+      .catch(() => {});
 
-  const parsed = parser.parse(fetched.xml);
-  const rawItems: Record<string, unknown>[] = parsed?.rss?.channel?.item || [];
-  const items = Array.isArray(rawItems) ? rawItems : [rawItems].filter(Boolean);
+    await ensureSavRssBlogSchema(db);
+    await ensureBlogRssRewritePrompt(db);
+    await replaceDefaultSavRssImageInDb(db);
 
-  let added = 0;
-  let updated = 0;
-  let skipped = 0;
-  let rewritten = 0;
-  let rewriteErrors = 0;
-  const maxRewritesPerRun = options?.skipAiRewrite
-    ? 0
-    : Math.max(0, Number.isFinite(Number(options?.maxRewritesPerRun)) ? Number(options?.maxRewritesPerRun) : 5);
-  let rewritesAttempted = 0;
-
-  for (const item of items) {
-    if (!item || typeof item !== 'object') continue;
-
-    const savId = getTagValue(item, 'sav:id');
-    const guid = getTagValue(item, 'guid');
-    const link = sanitizeSafeUrl(getTagValue(item, 'link'));
-    const externalId = savId || guid || link;
-    if (!externalId) continue;
-
-    const savUpdatedAt = getTagValue(item, 'sav:updatedAt');
-    const atomUpdated = getTagValue(item, 'atom:updated');
-    const savPublishedAt = getTagValue(item, 'sav:publishedAt');
-    const pubDate = getTagValue(item, 'pubDate');
-    const incomingUpdatedAt = savUpdatedAt || atomUpdated || savPublishedAt || pubDate || '';
-
-    const existing = await db.get(
-      `SELECT id, slug, external_updated_at, ai_rewritten, raw_content_hash FROM blog_posts WHERE external_id = ? LIMIT 1`,
-      [externalId]
-    );
-
-    if (existing && existing.external_updated_at && incomingUpdatedAt && existing.external_updated_at === incomingUpdatedAt) {
-      skipped++;
-      continue;
+    let fetched: { domain: string; feedUrl: string; xml: string; attempts: Array<{ url: string; status: string }> };
+    try {
+      fetched = await fetchRssXmlWithFailover(options);
+    } catch (err: any) {
+      const failedResult: SavRssSyncResult = {
+        success: false,
+        domain: null,
+        feedUrl: null,
+        added: 0,
+        updated: 0,
+        skipped: 0,
+        rewritten: 0,
+        rewriteErrors: 0,
+        totalItems: 0,
+        syncedAt,
+        attempts: [],
+        error: err?.message || 'Ошибка загрузки RSS ленты SAV AI',
+      };
+      lastSyncResult = failedResult;
+      return failedResult;
     }
+
+    const parser = new XMLParser({
+      ignoreAttributes: false,
+      attributeNamePrefix: '@_',
+      cdataPropName: '__cdata',
+      textNodeName: '#text',
+      trimValues: true,
+      parseTagValue: false,
+      isArray: (name) => name === 'item' || name === 'media:content' || name === 'category',
+    });
+
+    const parsed = parser.parse(fetched.xml);
+    const rawItems: Record<string, unknown>[] = parsed?.rss?.channel?.item || [];
+    const items = Array.isArray(rawItems) ? rawItems : [rawItems].filter(Boolean);
+
+    let added = 0;
+    let updated = 0;
+    let skipped = 0;
+    let rewritten = 0;
+    let rewriteErrors = 0;
+    const maxRewritesPerRun = options?.skipAiRewrite
+      ? 0
+      : Math.max(0, Number.isFinite(Number(options?.maxRewritesPerRun)) ? Number(options?.maxRewritesPerRun) : 3);
+    let rewritesAttempted = 0;
+    const seenExternalIds = new Set<string>();
+
+    for (const item of items) {
+      if (!item || typeof item !== 'object') continue;
+
+      const savId = getTagValue(item, 'sav:id');
+      const guid = getTagValue(item, 'guid');
+      const link = sanitizeSafeUrl(getTagValue(item, 'link'));
+      const externalId = savId || guid || link;
+      if (!externalId || seenExternalIds.has(externalId)) continue;
+      seenExternalIds.add(externalId);
+
+      const savUpdatedAt = getTagValue(item, 'sav:updatedAt');
+      const atomUpdated = getTagValue(item, 'atom:updated');
+      const savPublishedAt = getTagValue(item, 'sav:publishedAt');
+      const pubDate = getTagValue(item, 'pubDate');
+      const incomingUpdatedAt = savUpdatedAt || atomUpdated || savPublishedAt || pubDate || '';
+
+      let existing = await db.get(
+        `SELECT id, slug, external_updated_at, ai_rewritten, raw_content_hash, author, "authorRole", authorrole FROM blog_posts WHERE external_id = ? LIMIT 1`,
+        [externalId]
+      );
+      if (!existing && link) {
+        existing = await db.get(
+          `SELECT id, slug, external_updated_at, ai_rewritten, raw_content_hash, author, "authorRole", authorrole FROM blog_posts WHERE source_url = ? LIMIT 1`,
+          [link]
+        );
+      }
+
+      if (existing && existing.external_updated_at && incomingUpdatedAt && existing.external_updated_at === incomingUpdatedAt) {
+        skipped++;
+        continue;
+      }
 
     const rawTitle = getTagValue(item, 'title') || 'Публикация ИИ Ревизор';
     const rawSlugAttr = getTagValue(item, 'sav:slug');
@@ -482,44 +573,93 @@ async function runSyncSavRssFeed(options?: SavRssSyncOptions): Promise<SavRssSyn
     let keyTakeawaysJson = '[]';
     let aiRewritten = false;
 
-    const shouldRewriteNow = rewritesAttempted < maxRewritesPerRun;
-    if (shouldRewriteNow) {
-      rewritesAttempted++;
-      try {
-        const aiOut = await rewriteRssArticleWithAi(db, {
-          title: rawTitle,
-          summary: rawSummary,
-          content: rawContent,
-          category: rawCategory,
-          tags,
-          seoTitle: rawSeoTitle,
-          seoDesc: rawSeoDesc,
-          seoKeywords: rawSeoKeywords,
-          sourceUrl,
-          telegramPostUrl,
-        });
-        title = aiOut.title;
-        category = aiOut.category;
-        summary = aiOut.summary;
-        content = aiOut.content;
-        seoTitle = aiOut.seoTitle;
-        seoDesc = aiOut.seoDesc;
-        seoKeywords = aiOut.seoKeywords;
-        tags = mergeTagsWithHashtags(aiOut.tags, extractBlogHashtags(aiOut.content, rawHashtags, aiOut.tags));
-        ogTitle = aiOut.ogTitle;
-        ogDescription = aiOut.ogDescription;
-        faqJson = JSON.stringify(aiOut.faq);
-        keyTakeawaysJson = JSON.stringify(aiOut.keyTakeaways);
-        aiRewritten = true;
-        rewritten++;
-      } catch (rwErr: any) {
-        rewriteErrors++;
-        console.warn(`[SAV RSS AI Rewrite] ⚠️ Fallback to raw for "${rawTitle.slice(0, 60)}":`, rwErr?.message || rwErr);
+    // Disable automatic AI rewrite for existing-rewritten or old (>24h) posts so deploys & crons never touch old articles.
+    const rawPublishedCandidate = savPublishedAt || pubDate || '';
+    const isEligibleNewPost = (!existing || !existing.ai_rewritten) && isFreshNewPostForAutoRewrite(rawPublishedCandidate);
+    const shouldRewriteNow = isEligibleNewPost && rewritesAttempted < maxRewritesPerRun;
+    const authExisting =
+      lockDb !== db
+        ? await lockDb
+            .get(
+              `SELECT id, ai_rewritten FROM blog_posts WHERE external_id = ? OR (source_url IS NOT NULL AND source_url <> '' AND source_url = ?) LIMIT 1`,
+              [externalId, sourceUrl]
+            )
+            .catch(() => null)
+        : null;
+
+    if (shouldRewriteNow && !authExisting?.ai_rewritten) {
+      const retryCount = await getRssRewriteRetryCount(lockDb, externalId);
+      const cooldownKey = buildRssRetryCooldownLockKey(externalId);
+      const cooldownRow = await lockDb
+        .get(`SELECT value FROM system_settings WHERE key = ?`, [cooldownKey])
+        .catch(() => null);
+      const cooldownUntil = Number(String(cooldownRow?.value || '').split(':')[0] || 0);
+      const inCooldown = Number.isFinite(cooldownUntil) && cooldownUntil > Date.now();
+
+      if (retryCount < RSS_REWRITE_MAX_RETRIES && !inCooldown) {
+        const itemClaimKey = buildRssItemClaimLockKey(externalId, rawHash);
+        const extActiveKey = buildRssExternalActiveLockKey(externalId);
+        const itemClaimLock = await acquireRewriteDbLock(lockDb, itemClaimKey, 86400);
+        const extActiveLock = itemClaimLock ? await acquireRewriteDbLock(lockDb, extActiveKey, 300) : null;
+
+        if (itemClaimLock && extActiveLock) {
+          if (lockDb !== db) {
+            await db
+              .run(
+                `INSERT INTO system_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP`,
+                [itemClaimKey, itemClaimLock]
+              )
+              .catch(() => {});
+          }
+          rewritesAttempted++;
+          try {
+            const aiOut = await rewriteRssArticleWithAi(db, {
+              title: rawTitle,
+              summary: rawSummary,
+              content: rawContent,
+              category: rawCategory,
+              tags,
+              seoTitle: rawSeoTitle,
+              seoDesc: rawSeoDesc,
+              seoKeywords: rawSeoKeywords,
+              sourceUrl,
+              telegramPostUrl,
+            });
+            title = aiOut.title;
+            category = aiOut.category;
+            summary = aiOut.summary;
+            content = aiOut.content;
+            seoTitle = aiOut.seoTitle;
+            seoDesc = aiOut.seoDesc;
+            seoKeywords = aiOut.seoKeywords;
+            tags = mergeTagsWithHashtags(aiOut.tags, extractBlogHashtags(aiOut.content, rawHashtags, aiOut.tags));
+            ogTitle = aiOut.ogTitle;
+            ogDescription = aiOut.ogDescription;
+            faqJson = JSON.stringify(aiOut.faq);
+            keyTakeawaysJson = JSON.stringify(aiOut.keyTakeaways);
+            aiRewritten = true;
+            rewritten++;
+            await clearRssRewriteRetryState(lockDb, externalId);
+          } catch (rwErr: any) {
+            rewriteErrors++;
+            await releaseRewriteDbLock(lockDb, itemClaimKey, itemClaimLock);
+            if (lockDb !== db) {
+              await releaseRewriteDbLock(db, itemClaimKey, itemClaimLock).catch(() => {});
+            }
+            await incrementRssRewriteRetryCount(lockDb, externalId);
+            await acquireRewriteDbLock(lockDb, cooldownKey, RSS_REWRITE_RETRY_COOLDOWN_SEC).catch(() => null);
+            console.warn(`[SAV RSS AI Rewrite] ⚠️ Fallback to raw for "${rawTitle.slice(0, 60)}":`, rwErr?.message || rwErr);
+          } finally {
+            await releaseRewriteDbLock(lockDb, extActiveKey, extActiveLock);
+          }
+        } else if (itemClaimLock && !extActiveLock) {
+          await releaseRewriteDbLock(lockDb, itemClaimKey, itemClaimLock);
+        }
       }
     }
 
     // Never overwrite an already AI-rewritten article with raw fallback when AI wasn't run/failed
-    if (existing && existing.ai_rewritten && !aiRewritten) {
+    if ((existing?.ai_rewritten || authExisting?.ai_rewritten) && !aiRewritten) {
       skipped++;
       continue;
     }
@@ -532,12 +672,17 @@ async function runSyncSavRssFeed(options?: SavRssSyncOptions): Promise<SavRssSyn
         : Math.max(3, Math.ceil(wordCount / 180));
     const readTime = `${readMinutes} мин`;
 
-    const author = aiRewritten
-      ? 'Игорь Давыдов'
-      : (getTagValue(item, 'sav:authorName', 'dc:creator', 'author') || 'Игорь Давыдов');
-    const authorRole = aiRewritten
-      ? 'CEO ИИ Ревизор & ИИ Рапорт'
-      : (getTagValue(item, 'sav:authorRole') || 'Эксперт ИИ Ревизор');
+    // Always preserve original RSS channel author and never invent/replace with CEO name
+    const rssAuthor = getTagValue(item, 'sav:authorName', 'dc:creator', 'author');
+    const rssAuthorRole = getTagValue(item, 'sav:authorRole');
+    const author =
+      rssAuthor ||
+      String(existing?.author || '').trim() ||
+      'Нейросети - SAV AI';
+    const authorRole =
+      rssAuthorRole ||
+      String(existing?.authorRole || existing?.authorrole || '').trim() ||
+      'Telegram @SAV_AI';
 
     const publishedIso = parseIsoDateOrNull(savPublishedAt || pubDate) || new Date().toISOString();
     const dateStr = formatRussianDate(publishedIso);
@@ -583,7 +728,7 @@ async function runSyncSavRssFeed(options?: SavRssSyncOptions): Promise<SavRssSyn
            buttons_json = ?,
            is_published = TRUE,
            updated_at = CURRENT_TIMESTAMP
-         WHERE external_id = ?`,
+         WHERE id = ? AND (COALESCE(ai_rewritten, FALSE) = FALSE OR ? = TRUE)`,
         [
           title,
           category,
@@ -619,7 +764,8 @@ async function runSyncSavRssFeed(options?: SavRssSyncOptions): Promise<SavRssSyn
           telegramPostUrl,
           mediaJsonStr,
           buttonsJsonStr,
-          externalId,
+          existing.id,
+          aiRewritten,
         ]
       );
       updated++;
@@ -640,7 +786,44 @@ async function runSyncSavRssFeed(options?: SavRssSyncOptions): Promise<SavRssSyn
                  ?, ?, ?, ?, ?, ?, ?, ?, ?,
                  ?, ?, ?, ?, ?, CASE WHEN ? THEN CURRENT_TIMESTAMP ELSE NULL END, ?,
                  ?, ?, ?, ?, ?, ?,
-                 TRUE, ?::timestamptz, ?::timestamptz, CURRENT_TIMESTAMP)`,
+                 TRUE, ?::timestamptz, ?::timestamptz, CURRENT_TIMESTAMP)
+         ON CONFLICT (id) DO UPDATE SET
+           title = EXCLUDED.title,
+           category = EXCLUDED.category,
+           tags = EXCLUDED.tags,
+           date = EXCLUDED.date,
+           "readTime" = EXCLUDED."readTime",
+           readtime = EXCLUDED.readtime,
+           author = EXCLUDED.author,
+           "authorRole" = EXCLUDED."authorRole",
+           authorrole = EXCLUDED.authorrole,
+           image = EXCLUDED.image,
+           cover_image = EXCLUDED.cover_image,
+           cover_image_url = EXCLUDED.cover_image_url,
+           cover_video_url = EXCLUDED.cover_video_url,
+           summary = EXCLUDED.summary,
+           excerpt = EXCLUDED.excerpt,
+           content = EXCLUDED.content,
+           "seoTitle" = EXCLUDED."seoTitle",
+           seotitle = EXCLUDED.seotitle,
+           "seoDesc" = EXCLUDED."seoDesc",
+           seodesc = EXCLUDED.seodesc,
+           "seoKeywords" = EXCLUDED."seoKeywords",
+           seokeywords = EXCLUDED.seokeywords,
+           og_title = EXCLUDED.og_title,
+           og_description = EXCLUDED.og_description,
+           faq_json = EXCLUDED.faq_json,
+           key_takeaways_json = EXCLUDED.key_takeaways_json,
+           ai_rewritten = EXCLUDED.ai_rewritten,
+           rewritten_at = COALESCE(EXCLUDED.rewritten_at, blog_posts.rewritten_at),
+           raw_content_hash = EXCLUDED.raw_content_hash,
+           external_updated_at = EXCLUDED.external_updated_at,
+           source_url = EXCLUDED.source_url,
+           telegram_post_url = EXCLUDED.telegram_post_url,
+           media_json = EXCLUDED.media_json,
+           buttons_json = EXCLUDED.buttons_json,
+           updated_at = CURRENT_TIMESTAMP
+         WHERE COALESCE(blog_posts.ai_rewritten, FALSE) = FALSE OR EXCLUDED.ai_rewritten = TRUE`,
         [
           id,
           title,
@@ -687,25 +870,39 @@ async function runSyncSavRssFeed(options?: SavRssSyncOptions): Promise<SavRssSyn
     }
   }
 
-  if (added > 0 || updated > 0) {
+  if (!options?.skipAiRewrite && rewritesAttempted < maxRewritesPerRun) {
+    try {
+      const pendingLimit = Math.max(1, maxRewritesPerRun - rewritesAttempted);
+      const pendingRes = await rewritePendingRssPostsBatch(db, pendingLimit, { includeOld: false });
+      rewritten += pendingRes.succeeded;
+      rewriteErrors += pendingRes.failed;
+    } catch (pendingErr: any) {
+      console.warn('[SAV RSS Sync] Pending fresh rewrite batch warning:', pendingErr?.message || pendingErr);
+    }
+  }
+
+  if (added > 0 || updated > 0 || rewritten > 0) {
     emitDbChange('blog_posts', 'update', 'sav-rss-sync');
   }
 
-  const result: SavRssSyncResult = {
-    success: true,
-    domain: fetched.domain,
-    feedUrl: fetched.feedUrl,
-    added,
-    updated,
-    skipped,
-    rewritten,
-    rewriteErrors,
-    totalItems: items.length,
-    syncedAt,
-    attempts: fetched.attempts,
-  };
-  lastSyncResult = result;
-  return result;
+    const result: SavRssSyncResult = {
+      success: true,
+      domain: fetched.domain,
+      feedUrl: fetched.feedUrl,
+      added,
+      updated,
+      skipped,
+      rewritten,
+      rewriteErrors,
+      totalItems: items.length,
+      syncedAt,
+      attempts: fetched.attempts,
+    };
+    lastSyncResult = result;
+    return result;
+  } finally {
+    await releaseRewriteDbLock(lockDb, SAV_RSS_SYNC_LOCK_KEY, syncLockToken);
+  }
 }
 
 export async function replaceDefaultSavRssImageInDb(db: PgDbAdapter): Promise<number> {

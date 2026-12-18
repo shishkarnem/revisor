@@ -20,7 +20,13 @@ import { auditReportWithAiAndTasks, generateCompanyRevisorInsights } from '../se
 import { runProactiveTaskMonitor, sendMorningAndEveningDigests } from '../server/revisor/proactiveMonitor';
 import { sendWebPushToUser } from '../../server/routes/push/service';
 import { syncSavRssFeed } from '../server/blog/savRssSync';
-import { rewritePendingRssPostsBatch } from '../server/blog/rssRewriteService';
+import { runMirrorSyncCycle } from '../server/dbMirror/dataMirror';
+import {
+  acquireDistributedCronLock,
+  releaseDistributedCronLock,
+  claimHourlyDedupSlot,
+  insertInAppNotificationOnce,
+} from '../server/dedup/notificationGuard';
 
 let isReminderCheckRunning = false;
 
@@ -32,6 +38,11 @@ export async function checkReportRemindersAndDeadlines() {
 
   try {
     const db = await getDb();
+    if (db.targetRole === 'mirror') return;
+    if (!(await db.ping(2500))) return;
+    // Keep 55s distributed lock (no early release) so multiple replicas never fire in the same minute window
+    const cronLockToken = await acquireDistributedCronLock(db, 'cron-report-reminders', 55);
+    if (!cronLockToken) return;
     const templates = await db.all("SELECT * FROM report_templates WHERE is_active = 1");
     if (!templates || templates.length === 0) return;
 
@@ -475,8 +486,26 @@ export async function checkReportRemindersAndDeadlines() {
       }
     }
 
-    // Dispatch consolidated personal reminders / deadlines (MAX 1 per employee per minute/type)
+    // Persist reminder logs BEFORE dispatching so parallel or delayed ticks never re-pick the same items
+    for (const logItem of allLogsToMark) {
+      await db.run(
+        `INSERT INTO report_reminder_logs (id, template_id, employee_id, date_key, channel, sent_at)
+         VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+         ON CONFLICT (id) DO NOTHING`,
+        [logItem.logKey, logItem.tplId, logItem.empId, logItem.dateKey, logItem.channel]
+      ).catch(() => {});
+    }
+
+    // Dispatch consolidated personal reminders / deadlines (MAX 1 per employee per hour/type)
     for (const batch of personalBatches.values()) {
+      const remHourlyKey = `rem_personal:${batch.emp.id}:${batch.triggerType}:${batch.dateKey}`;
+      const hourlyClaim = await claimHourlyDedupSlot(db, remHourlyKey, {
+        kind: 'report_reminder',
+        target: String(batch.emp.id),
+        ttlSeconds: 3600,
+      });
+      if (!hourlyClaim.allowed) continue;
+
       const uniqueTitles = Array.from(new Set(batch.items.map((i) => i.tplTitle)));
       const anyTg = batch.items.some((i) => i.sendTg);
       const anyInApp = batch.items.some((i) => i.sendInApp);
@@ -496,19 +525,25 @@ export async function checkReportRemindersAndDeadlines() {
             : uniqueTitles.length > 1
               ? `Напоминание об отчетах (${uniqueTitles.length})`
               : `Напоминание об отчете: ${uniqueTitles[0]}`;
-        await db.run(
-          `
-          INSERT INTO notifications (id, userId, title, message, type, isRead, timestamp, actionUrl)
-          VALUES (?, ?, ?, ?, 'REPORT_REMINDER', 0, CURRENT_TIMESTAMP, ?)
-        `,
-          [notifId, batch.emp.id, remTitle, mergedMsg, primaryItem.fillUrl.replace(appBase, '') || '/cabinet/raport']
-        );
+        const remPath = primaryItem.fillUrl.replace(appBase, '') || '/cabinet/raport';
+        await insertInAppNotificationOnce(db, {
+          id: notifId,
+          userId: String(batch.emp.id),
+          title: remTitle,
+          message: mergedMsg,
+          type: 'REPORT_REMINDER',
+          actionUrl: remPath,
+          dedupKey: `inapp_rem:${batch.emp.id}:${batch.triggerType}:${batch.dateKey}`,
+          ttlSeconds: 3600,
+        });
         sendWebPushToUser(db, String(batch.emp.id), {
           title: remTitle,
           body: mergedMsg,
-          url: primaryItem.fillUrl.replace(appBase, '') || '/cabinet/raport',
+          url: remPath,
           tag: `rem_batch_${batch.triggerType}_${batch.dateKey}`,
-          category: 'reports'
+          category: 'reports',
+          dedupKey: `push_rem:${batch.emp.id}:${batch.triggerType}:${batch.dateKey}`,
+          dedupTtlSeconds: 3600,
         }).catch(() => {});
       }
 
@@ -532,7 +567,9 @@ export async function checkReportRemindersAndDeadlines() {
             chatId: batch.emp.telegram_id,
             blocks: reminderRich.blocks,
             markdown: reminderRich.fallbackMarkdown,
-            buttons: reminderRich.buttonsString
+            buttons: reminderRich.buttonsString,
+            dedupKey: `tg_rem_personal:${batch.triggerType}:${batch.dateKey}`,
+            dedupTtlSeconds: 3600,
           });
           if (!sendRes.ok && !isTelegramClientError(sendRes.error)) {
             console.warn(`[Cron Telegram Reminder Warning for ${batch.emp.name}]:`, sendRes.error);
@@ -547,6 +584,14 @@ export async function checkReportRemindersAndDeadlines() {
 
     // Dispatch consolidated group reminders / deadlines
     for (const gBatch of groupBatches.values()) {
+      const grpHourlyKey = `rem_group:${gBatch.chatId}:${gBatch.triggerType}:${gBatch.dateKey}`;
+      const grpClaim = await claimHourlyDedupSlot(db, grpHourlyKey, {
+        kind: 'report_group_reminder',
+        target: gBatch.chatId,
+        ttlSeconds: 3600,
+      });
+      if (!grpClaim.allowed) continue;
+
       const uniqueTitles = Array.from(new Set(gBatch.items.map((i) => i.tplTitle)));
       const primaryItem = gBatch.items[0];
       const reminderRich = buildCronReportAlertRichPayload({
@@ -571,7 +616,9 @@ export async function checkReportRemindersAndDeadlines() {
           chatId: gBatch.chatId,
           blocks: reminderRich.blocks,
           markdown: reminderRich.fallbackMarkdown,
-          buttons: reminderRich.buttonsString
+          buttons: reminderRich.buttonsString,
+          dedupKey: `tg_rem_group:${gBatch.triggerType}:${gBatch.dateKey}`,
+          dedupTtlSeconds: 3600,
         });
       } catch (destErr: any) {
         if (!isTelegramClientError(destErr.message)) {
@@ -582,6 +629,23 @@ export async function checkReportRemindersAndDeadlines() {
 
     // Dispatch consolidated overdue summaries (MAX 1 per director/chat/company across all due templates)
     for (const oBatch of overdueBatches.values()) {
+      for (const k of oBatch.overdueLogKeys) {
+        await db.run(
+          `INSERT INTO report_reminder_logs (id, template_id, employee_id, date_key, channel, sent_at)
+           VALUES (?, ?, 'ALL_OVERDUE', ?, 'OVERDUE_15MIN', CURRENT_TIMESTAMP)
+           ON CONFLICT (id) DO NOTHING`,
+          [k.logKey, k.tplId, oBatch.dateKey]
+        ).catch(() => {});
+      }
+
+      const overdueHourlyKey = `rem_overdue:${oBatch.targetChat}:${oBatch.companyKey}:${oBatch.dateKey}`;
+      const overdueClaim = await claimHourlyDedupSlot(db, overdueHourlyKey, {
+        kind: 'report_overdue_summary',
+        target: oBatch.targetChat,
+        ttlSeconds: 3600,
+      });
+      if (!overdueClaim.allowed) continue;
+
       const mappedOverdue = Array.from(oBatch.empMap.values()).map(({ emp, missingTitles }) => {
         const systemUrl = `${appBase}/cabinet/company?employeeId=${encodeURIComponent(emp.id)}`;
         const tgLabel = emp.telegramUsername || formatTelegramUsername(emp, 'не указан');
@@ -608,7 +672,9 @@ export async function checkReportRemindersAndDeadlines() {
           chatId: oBatch.targetChat,
           blocks: overdueRich.blocks,
           markdown: overdueRich.fallbackMarkdown,
-          buttons: overdueRich.buttonsString
+          buttons: overdueRich.buttonsString,
+          dedupKey: `tg_overdue:${oBatch.companyKey}:${oBatch.dateKey}`,
+          dedupTtlSeconds: 3600,
         });
         if (!sendRes.ok && !isTelegramClientError(sendRes.error)) {
           console.warn(`[Cron Overdue List Telegram Warning to ${oBatch.targetChat}]:`, sendRes.error);
@@ -618,24 +684,6 @@ export async function checkReportRemindersAndDeadlines() {
           console.warn(`[Cron Overdue List Telegram Error to ${oBatch.targetChat}]:`, oe.message);
         }
       }
-
-      for (const k of oBatch.overdueLogKeys) {
-        allLogsToMark.push({
-          logKey: k.logKey,
-          tplId: k.tplId,
-          empId: 'ALL_OVERDUE',
-          dateKey: oBatch.dateKey,
-          channel: 'OVERDUE_15MIN'
-        });
-      }
-    }
-
-    // Persist reminder logs so none of these fire again today
-    for (const logItem of allLogsToMark) {
-      await db.run(
-        'INSERT OR REPLACE INTO report_reminder_logs (id, template_id, employee_id, date_key, channel, sent_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)',
-        [logItem.logKey, logItem.tplId, logItem.empId, logItem.dateKey, logItem.channel]
-      );
     }
   } catch (err: any) {
     console.error('[Cron Report Reminders Error]:', err.message);
@@ -657,11 +705,19 @@ export function initBackupCronJob() {
       const currentMskDay = mskTime.getUTCDate();
 
       if (mskHour === 6 && mskMinute === 0 && lastBackupMskDay !== currentMskDay) {
+        const db = await getDb();
+        if (db.targetRole === 'mirror') return;
+        if (!(await db.ping(2500))) return;
+        const mskDateKey = mskTime.toISOString().slice(0, 10);
+        const backupLock = await acquireDistributedCronLock(db, `cron-backup-06-${mskDateKey}`, 3600);
+        if (!backupLock) {
+          lastBackupMskDay = currentMskDay;
+          return;
+        }
         lastBackupMskDay = currentMskDay;
         console.log('[Cron] 06:00 MSK reached. Starting scheduled database backup to Telegram...');
         const res = await executeDatabaseBackup('Ежедневный автобэкап в 06:00 МСК');
         
-        const db = await getDb();
         await db.run(
           'UPDATE cron_jobs SET lastRun = ?, lastResult = ? WHERE id = ?',
           [
@@ -679,14 +735,27 @@ export function initBackupCronJob() {
   }, 30000);
 }
 
+let cronSchedulerStarted = false;
+
 export function startCronScheduler() {
+  if (cronSchedulerStarted) {
+    return;
+  }
+  cronSchedulerStarted = true;
   console.log('⏰ Starting background Cron Scheduler (Node.js + PostgreSQL BD ProTalk)...');
   initBackupCronJob();
 
   // Job 1: Every 15 minutes - Report Quality Audit & AI Review
   cron.schedule('*/15 * * * *', async () => {
+    let lockDb: any = null;
+    let cronLock: string | null = null;
     try {
       const db = await getDb();
+      if (db.targetRole === 'mirror') return;
+      if (!(await db.ping(2500))) return;
+      lockDb = db;
+      cronLock = await acquireDistributedCronLock(db, 'cron-1-audit', 300);
+      if (!cronLock) return;
       const now = new Date().toISOString();
       console.log(`[Cron Job 1] Executing Report Audit at ${now}...`);
       
@@ -695,6 +764,12 @@ export function startCronScheduler() {
       let linkedCount = 0;
       for (const report of unreviewedReports) {
         try {
+          const auditClaim = await claimHourlyDedupSlot(db, `ai_report_audit:${report.id}`, {
+            kind: 'ai_audit',
+            target: String(report.id),
+            ttlSeconds: 3600,
+          });
+          if (!auditClaim.allowed) continue;
           const audit = await auditReportWithAiAndTasks(db, report);
           updatedCount++;
           linkedCount += audit.linkedTaskIds.length;
@@ -709,13 +784,22 @@ export function startCronScheduler() {
       );
     } catch (err: any) {
       console.error('[Cron Job 1 Error]:', err.message);
+    } finally {
+      if (lockDb && cronLock) await releaseDistributedCronLock(lockDb, 'cron-1-audit', cronLock);
     }
   });
 
   // Job 2: Hourly Project Deadline Check
   cron.schedule('0 * * * *', async () => {
+    let lockDb: any = null;
+    let cronLock: string | null = null;
     try {
       const db = await getDb();
+      if (db.targetRole === 'mirror') return;
+      if (!(await db.ping(2500))) return;
+      lockDb = db;
+      cronLock = await acquireDistributedCronLock(db, 'cron-2-deadlines', 300);
+      if (!cronLock) return;
       const now = new Date().toISOString();
       console.log(`[Cron Job 2] Executing Project & Task Deadline Check at ${now}...`);
       
@@ -740,13 +824,22 @@ export function startCronScheduler() {
       );
     } catch (err: any) {
       console.error('[Cron Job 2 Error]:', err.message);
+    } finally {
+      if (lockDb && cronLock) await releaseDistributedCronLock(lockDb, 'cron-2-deadlines', cronLock);
     }
   });
 
   // Job 3: Daily midnight Log Cleanup
   cron.schedule('0 0 * * *', async () => {
+    let lockDb: any = null;
+    let cronLock: string | null = null;
     try {
       const db = await getDb();
+      if (db.targetRole === 'mirror') return;
+      if (!(await db.ping(2500))) return;
+      lockDb = db;
+      cronLock = await acquireDistributedCronLock(db, 'cron-3-cleanup', 600);
+      if (!cronLock) return;
       const now = new Date().toISOString();
       const cutoffIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
       console.log(`[Cron Job 3] Executing Daily Log Cleanup at ${now}...`);
@@ -761,12 +854,20 @@ export function startCronScheduler() {
       );
     } catch (err: any) {
       console.error('[Cron Job 3 Error]:', err.message);
+    } finally {
+      if (lockDb && cronLock) await releaseDistributedCronLock(lockDb, 'cron-3-cleanup', cronLock);
     }
   });
 
   // Job 4: Daily 03:00 AM Automatic PostgreSQL Database Backup
   cron.schedule('0 3 * * *', async () => {
     try {
+      const db = await getDb();
+      if (db.targetRole === 'mirror') return;
+      if (!(await db.ping(2500))) return;
+      const todayKey = new Date().toISOString().slice(0, 10);
+      const cronLock = await acquireDistributedCronLock(db, `cron-4-backup-${todayKey}`, 3600);
+      if (!cronLock) return;
       console.log(`[Cron Job 4] 💾 Automatic daily 03:00 MSK PostgreSQL DB backup initiated...`);
       await executeDatabaseBackup("Ежедневный регламентный бэкап PostgreSQL в 03:00 МСК");
     } catch (err: any) {
@@ -776,8 +877,15 @@ export function startCronScheduler() {
 
   // Job 5: Daily 00:00 (Midnight) Past Schedule Locker
   cron.schedule('0 0 * * *', async () => {
+    let lockDb: any = null;
+    let cronLock: string | null = null;
     try {
       const db = await getDb();
+      if (db.targetRole === 'mirror') return;
+      if (!(await db.ping(2500))) return;
+      lockDb = db;
+      cronLock = await acquireDistributedCronLock(db, 'cron-5-schedule-lock', 600);
+      if (!cronLock) return;
       const now = new Date().toISOString();
       const todayStr = now.slice(0, 10);
       console.log(`[Cron Job 5] 🔒 Locking past shifts at ${now}...`);
@@ -801,6 +909,8 @@ export function startCronScheduler() {
       }
     } catch (err: any) {
       console.error('[Cron Job 5 Error]:', err.message);
+    } finally {
+      if (lockDb && cronLock) await releaseDistributedCronLock(lockDb, 'cron-5-schedule-lock', cronLock);
     }
   });
 
@@ -817,6 +927,8 @@ export function startCronScheduler() {
   cron.schedule('*/5 * * * *', async () => {
     try {
       const db = await getDb();
+      if (db.targetRole === 'mirror') return;
+      if (!(await db.ping(2500))) return;
       const summary = await runProactiveTaskMonitor(db);
       await db.run(
         'UPDATE cron_jobs SET lastRun = ?, lastResult = ? WHERE id = ?',
@@ -835,6 +947,8 @@ export function startCronScheduler() {
   cron.schedule('*/15 * * * *', async () => {
     try {
       const db = await getDb();
+      if (db.targetRole === 'mirror') return;
+      if (!(await db.ping(2500))) return;
       await sendMorningAndEveningDigests(db);
     } catch (err: any) {
       console.error('[Cron Job 7b Digest Error]:', err.message);
@@ -843,16 +957,32 @@ export function startCronScheduler() {
 
   // Job 7c: Weekly Monday 09:00 AM - Systemic Company Bottlenecks & Improvement Insights
   cron.schedule('0 9 * * 1', async () => {
+    let lockDb: any = null;
+    let cronLock: string | null = null;
     try {
       const db = await getDb();
+      if (db.targetRole === 'mirror') return;
+      if (!(await db.ping(2500))) return;
+      lockDb = db;
+      cronLock = await acquireDistributedCronLock(db, 'cron-7c-insights', 600);
+      if (!cronLock) return;
+      const weekKey = new Date().toISOString().slice(0, 10);
       const companies = await db.all('SELECT DISTINCT company_id FROM tasks WHERE company_id IS NOT NULL').catch(() => []);
       for (const c of companies) {
         if (c.company_id) {
+          const claim = await claimHourlyDedupSlot(db, `ai_weekly_insights:${c.company_id}:${weekKey}`, {
+            kind: 'ai_insights',
+            target: String(c.company_id),
+            ttlSeconds: 3600,
+          });
+          if (!claim.allowed) continue;
           await generateCompanyRevisorInsights(db, String(c.company_id)).catch(() => {});
         }
       }
     } catch (err: any) {
       console.error('[Cron Job 7c Weekly Insights Error]:', err.message);
+    } finally {
+      if (lockDb && cronLock) await releaseDistributedCronLock(lockDb, 'cron-7c-insights', cronLock);
     }
   });
 
@@ -863,12 +993,16 @@ export function startCronScheduler() {
   cron.schedule('0 2 * * *', async () => {
     try {
       const db = await getDb();
+      if (db.targetRole === 'mirror') return;
+      if (!(await db.ping(2500))) return;
       const now = new Date();
       const todayIso = now.toISOString().slice(0, 10);
+      const cronLock = await acquireDistributedCronLock(db, `cron-8-tariff-${todayIso}`, 3600);
+      if (!cronLock) return;
       console.log(`[Cron Job 8] 💳 Running Tariff & Active Seats Audit at ${todayIso}...`);
 
       const directors = await db.all(
-        "SELECT id, email, name, company_id, payment_balance, revizor_paid_until, recruiter_paid_until, revisor_seats_current, revisor_seats_next_period FROM users WHERE role IN ('DIRECTOR', 'SUPER_ADMIN') OR director_id IS NULL"
+        "SELECT id, email, name, company_id, payment_balance, revizor_paid_until, recruiter_paid_until, revisor_seats_current, revisor_seats_next_period, auto_renew, auto_renewal_enabled FROM users WHERE role IN ('DIRECTOR', 'SUPER_ADMIN') OR director_id IS NULL"
       );
 
       for (const dir of directors) {
@@ -893,29 +1027,34 @@ export function startCronScheduler() {
           const hasExplicitPermission = Boolean(dir.auto_renew === 1 || dir.auto_renewal_enabled === 1 || dir.auto_renew === true);
 
           if (!hasExplicitPermission) {
+            const alertClaim = await claimHourlyDedupSlot(db, `tariff_exp_alert:${dir.id}:${todayIso}`, {
+              kind: 'tariff_expiry',
+              target: String(dir.id),
+              ttlSeconds: 72000,
+            });
+            if (!alertClaim.allowed) continue;
+
             console.log(`[Cron Job 8] ℹ️ Auto-renew permission NOT granted for ${dir.email}. Balance deduction prohibited.`);
-            // Inform user via notification without deducting funds
             const notifId = `notif_exp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-            const nowIsoStr = new Date().toISOString();
             const expBody = `Срок действия тарифа ИИ Ревизор истекает сегодня. Вы можете продлить его вручную в разделе «Тарифы». Автоматическое списание без вашего подтверждения отключено.`;
-            await db.run(
-              `INSERT INTO notifications (id, user_id, "userId", title, message, type, is_read, "isRead", timestamp, created_at)
-               VALUES (?, ?, ?, 'Срок тарифа завершается', ?, 'tariff', 0, 0, ?, ?)`,
-              [
-                notifId,
-                dir.id,
-                dir.id,
-                expBody,
-                nowIsoStr,
-                nowIsoStr
-              ]
-            ).catch(() => {});
+            await insertInAppNotificationOnce(db, {
+              id: notifId,
+              userId: String(dir.id),
+              title: 'Срок тарифа завершается',
+              message: expBody,
+              type: 'tariff',
+              actionUrl: '/cabinet/tariff',
+              dedupKey: `inapp_tariff_exp:${dir.id}:${todayIso}`,
+              ttlSeconds: 72000,
+            });
             sendWebPushToUser(db, String(dir.id), {
               title: 'Срок тарифа завершается',
               body: expBody,
               url: '/cabinet/tariff',
               tag: `tariff_exp_${dir.id}`,
-              category: 'system'
+              category: 'system',
+              dedupKey: `push_tariff_exp:${dir.id}:${todayIso}`,
+              dedupTtlSeconds: 72000,
             }).catch(() => {});
           } else if (currentBal >= costRR) {
             // Auto-renew for 1 month only when user explicitly enabled it
@@ -962,9 +1101,11 @@ export function startCronScheduler() {
   cron.schedule('* * * * *', async () => {
     try {
       const db = await getDb();
+      if (db.targetRole === 'mirror') return;
+      if (!(await db.ping(2500))) return;
       await processPendingOffboardingJobs(db);
     } catch (err: any) {
-      console.error('[Cron Job 9 Offboarding Error]:', err.message);
+      console.warn('[Cron Job 9 Offboarding Warning]:', err?.message || err);
     }
   });
 
@@ -972,47 +1113,49 @@ export function startCronScheduler() {
   setTimeout(async () => {
     try {
       const db = await getDb();
+      if (db.targetRole === 'mirror') return;
+      if (!(await db.ping(3000))) return;
       await processPendingOffboardingJobs(db);
     } catch {}
   }, 5000);
 
-  // Job 10: Every 10 minutes - Sync SAV AI RSS 2.0 blog articles into blog_posts
+  // Job 10: Every 10 minutes - Sync SAV AI RSS 2.0 blog articles into blog_posts (primary node only; mirror receives synced posts via db_mirror)
   cron.schedule('*/10 * * * *', async () => {
     try {
-      const res = await syncSavRssFeed({ limit: 100, maxRewritesPerRun: 5 });
+      const db = await getDb();
+      if (db.targetRole === 'mirror') {
+        return;
+      }
+      if (!(await db.ping(2500))) return;
+      const res = await syncSavRssFeed({ limit: 100, maxRewritesPerRun: 3, minIntervalSeconds: 540 });
       if (res.success) {
         if (res.added > 0 || res.updated > 0 || res.rewritten > 0) {
           console.log(
             `[Cron Job 10 SAV RSS] ✅ Synced (${res.domain}): +${res.added} added, ${res.updated} updated, ${res.rewritten} AI-rewritten, ${res.skipped} skipped`
           );
         }
-        // Steadily process backlog of unrewritten RSS articles (chat_id = "rss")
-        const db = await getDb();
-        const batchRes = await rewritePendingRssPostsBatch(db, 2);
-        if (batchRes.succeeded > 0) {
-          console.log(`[Cron Job 10 Blog AI Rewrite] ✅ Backlog rewritten: ${batchRes.succeeded}/${batchRes.processed}`);
-        }
       } else {
         console.warn('[Cron Job 10 SAV RSS] ⚠️ Sync failed:', res.error);
       }
     } catch (err: any) {
-      console.error('[Cron Job 10 SAV RSS Error]:', err?.message || err);
+      console.warn('[Cron Job 10 SAV RSS Warning]:', err?.message || err);
     }
   });
 
-  // Initial RSS blog sync 10s after startup
-  setTimeout(async () => {
+  // Job 11: Every 2 minutes - Bidirectional PostgreSQL Mirror Sync (raport <-> revozor2)
+  cron.schedule('*/2 * * * *', async () => {
     try {
-      const res = await syncSavRssFeed({ limit: 100, maxRewritesPerRun: 3 });
-      if (res.success) {
-        console.log(
-          `[SAV RSS Startup Sync] ✅ ${res.domain}: +${res.added} added, ${res.updated} updated, ${res.rewritten} AI-rewritten, ${res.skipped} skipped`
-        );
-      } else {
-        console.warn('[SAV RSS Startup Sync] ⚠️', res.error);
+      const res = await runMirrorSyncCycle({ reason: 'cron_2m' });
+      if (!res.skipped && res.outboxSync) {
+        const syncedTotal = res.outboxSync.mirrorToPrimary.synced + res.outboxSync.primaryToMirror.synced;
+        if (res.errors.length > 0) {
+          console.warn(`[Cron Job 11 DB Mirror] synced=${syncedTotal}, issues=${res.errors.length}:`, res.errors.slice(0, 2));
+        } else if (syncedTotal > 0) {
+          console.log(`[Cron Job 11 DB Mirror] synced=${syncedTotal}, ok`);
+        }
       }
     } catch (err: any) {
-      console.warn('[SAV RSS Startup Sync Error]:', err?.message || err);
+      console.warn('[Cron Job 11 DB Mirror Warning]:', err?.message || err);
     }
-  }, 10000);
+  });
 }

@@ -24,6 +24,12 @@ import {
   isWithinQuietHours,
   matchesSimpleCron
 } from './scheduleUtils';
+import {
+  acquireDistributedCronLock,
+  releaseDistributedCronLock,
+  claimHourlyDedupSlot,
+  insertInAppNotificationOnce,
+} from '../dedup/notificationGuard';
 
 let isMonitorRunning = false;
 let isDigestRunning = false;
@@ -81,6 +87,13 @@ async function warnDependentTasksOnUpstreamRisk(
   await db.run('UPDATE tasks SET upstream_warned_at = ? WHERE id = ?', [nowIso, upstreamTask.id]).catch(() => {});
 
   for (const dep of dependentTasks) {
+    const depClaim = await claimHourlyDedupSlot(db, `task_proactive:${upstreamTask.id}:upstream:${dep.id}`, {
+      kind: 'task_upstream_risk',
+      target: String(dep.id),
+      ttlSeconds: 3600,
+    });
+    if (!depClaim.allowed) continue;
+
     const proj = projectMap.get(String(dep.projectId || dep.project_id || '')) || null;
     await dispatchTaskTelegramNotification({
       db,
@@ -137,8 +150,11 @@ export async function runProactiveTaskMonitor(db: any): Promise<{
 
   if (isMonitorRunning) return stats;
   isMonitorRunning = true;
+  let cronLock: string | null = null;
 
   try {
+    cronLock = await acquireDistributedCronLock(db, 'proactive_task_monitor', 240);
+    if (!cronLock) return stats;
     await ensureRevisorSchema(db);
 
     const activeTasks = await db.all(
@@ -244,16 +260,23 @@ export async function runProactiveTaskMonitor(db: any): Promise<{
         hoursUntilDeadline > (task.reminder_minutes || 60) / 60 &&
         !sentStages.has('days_before')
       ) {
-        sentStages.add('days_before');
-        escalationChanged = true;
-        stats.remindersSent++;
-        await dispatchTaskTelegramNotification({
-          db,
-          task: { ...task, progress_percent: progressPercent },
-          project,
-          eventType: 'task_reminder',
-          extra: { riskScore, progressPercent }
-        }).catch(() => {});
+        const claim = await claimHourlyDedupSlot(db, `task_proactive:${task.id}:days_before`, {
+          kind: 'task_proactive',
+          target: String(task.id),
+          ttlSeconds: 3600,
+        });
+        if (claim.allowed) {
+          sentStages.add('days_before');
+          escalationChanged = true;
+          stats.remindersSent++;
+          await dispatchTaskTelegramNotification({
+            db,
+            task: { ...task, progress_percent: progressPercent },
+            project,
+            eventType: 'task_reminder',
+            extra: { riskScore, progressPercent }
+          }).catch(() => {});
+        }
       }
 
       // 2. Final deadline approaching reminder (reminder_minutes + deadline_time)
@@ -264,17 +287,24 @@ export async function runProactiveTaskMonitor(db: any): Promise<{
         hoursUntilDeadline <= reminderHours &&
         !sentStages.has('minutes_before')
       ) {
-        sentStages.add('minutes_before');
-        escalationChanged = true;
-        stats.remindersSent++;
-        await db.run('UPDATE tasks SET telegram_alert_sent = 1 WHERE id = ?', [task.id]).catch(() => {});
-        await dispatchTaskTelegramNotification({
-          db,
-          task: { ...task, progress_percent: progressPercent },
-          project,
-          eventType: 'task_reminder',
-          extra: { riskScore, progressPercent }
-        }).catch(() => {});
+        const claim = await claimHourlyDedupSlot(db, `task_proactive:${task.id}:minutes_before`, {
+          kind: 'task_proactive',
+          target: String(task.id),
+          ttlSeconds: 3600,
+        });
+        if (claim.allowed) {
+          sentStages.add('minutes_before');
+          escalationChanged = true;
+          stats.remindersSent++;
+          await db.run('UPDATE tasks SET telegram_alert_sent = 1 WHERE id = ?', [task.id]).catch(() => {});
+          await dispatchTaskTelegramNotification({
+            db,
+            task: { ...task, progress_percent: progressPercent },
+            project,
+            eventType: 'task_reminder',
+            extra: { riskScore, progressPercent }
+          }).catch(() => {});
+        }
       }
 
       // 3. Stagnation detector & Cadence-based proactive AI check-in
@@ -294,66 +324,81 @@ export async function runProactiveTaskMonitor(db: any): Promise<{
           hoursSinceCheckin >= 3;
 
         if (isStagnationTrigger || (isCadenceDue && checkCadence !== 'before_deadline' && checkCadence !== 'daily')) {
-          const checkinNote = isStagnationTrigger
-            ? `Прошло уже ${Math.round(elapsedRatio * 100)}% времени до дедлайна, а заполнение составляет ${progressPercent}%. Все ли понятно или нужна подсказка ИИ?`
-            : `Плановый чекин (${checkCadence}): текущий прогресс ${progressPercent}%. Отметьте статус или откройте черновую предпроверку.`;
+          const checkinStage = isStagnationTrigger ? 'stagnation' : 'cadence';
+          const claim = await claimHourlyDedupSlot(db, `task_proactive:${task.id}:${checkinStage}`, {
+            kind: 'task_proactive',
+            target: String(task.id),
+            ttlSeconds: 3600,
+          });
+          if (claim.allowed) {
+            const checkinNote = isStagnationTrigger
+              ? `Прошло уже ${Math.round(elapsedRatio * 100)}% времени до дедлайна, а заполнение составляет ${progressPercent}%. Все ли понятно или нужна подсказка ИИ?`
+              : `Плановый чекин (${checkCadence}): текущий прогресс ${progressPercent}%. Отметьте статус или откройте черновую предпроверку.`;
 
-          if (isStagnationTrigger) {
-            sentStages.add('midpoint_stagnation');
-            escalationChanged = true;
-          }
-
-          stats.checkinsSent++;
-          await db.run(
-            `UPDATE tasks SET last_checkin_at = ?, checkin_count = COALESCE(checkin_count, 0) + 1 WHERE id = ?`,
-            [nowIso, task.id]
-          ).catch(() => {});
-
-          await db.run(
-            `INSERT INTO task_ai_interactions (
-              id, task_id, project_id, company_id, user_id, user_name, kind,
-              message, ai_advice, risk_score, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, 'checkin_auto', ?, ?, ?, ?)`,
-            [
-              `int_chk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-              task.id,
-              task.projectId || null,
-              task.company_id || null,
-              execId || null,
-              task.executorName || 'Исполнитель',
-              isStagnationTrigger ? 'Автоматический чекин при отсутствии прогресса' : `Регулярный чекин (${checkCadence})`,
-              checkinNote,
-              riskScore,
-              nowIso
-            ]
-          ).catch(() => {});
-
-          await dispatchTaskTelegramNotification({
-            db,
-            task: { ...task, progress_percent: progressPercent },
-            project,
-            eventType: 'task_checkin_nudge',
-            extra: {
-              progressPercent,
-              riskScore,
-              aiSummary: checkinNote
+            if (isStagnationTrigger) {
+              sentStages.add('midpoint_stagnation');
+              escalationChanged = true;
             }
-          }).catch(() => {});
+
+            stats.checkinsSent++;
+            await db.run(
+              `UPDATE tasks SET last_checkin_at = ?, checkin_count = COALESCE(checkin_count, 0) + 1 WHERE id = ?`,
+              [nowIso, task.id]
+            ).catch(() => {});
+
+            await db.run(
+              `INSERT INTO task_ai_interactions (
+                id, task_id, project_id, company_id, user_id, user_name, kind,
+                message, ai_advice, risk_score, created_at
+              ) VALUES (?, ?, ?, ?, ?, ?, 'checkin_auto', ?, ?, ?, ?)`,
+              [
+                `int_chk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                task.id,
+                task.projectId || null,
+                task.company_id || null,
+                execId || null,
+                task.executorName || 'Исполнитель',
+                isStagnationTrigger ? 'Автоматический чекин при отсутствии прогресса' : `Регулярный чекин (${checkCadence})`,
+                checkinNote,
+                riskScore,
+                nowIso
+              ]
+            ).catch(() => {});
+
+            await dispatchTaskTelegramNotification({
+              db,
+              task: { ...task, progress_percent: progressPercent },
+              project,
+              eventType: 'task_checkin_nudge',
+              extra: {
+                progressPercent,
+                riskScore,
+                aiSummary: checkinNote
+              }
+            }).catch(() => {});
+          }
         }
       }
 
       // 4. Escalation & Smart Autopilot Deadline Handling on Overdue
       if (hoursUntilDeadline < -1 && !sentStages.has('overdue_notified') && canSendRoutineMessage) {
-        sentStages.add('overdue_notified');
-        escalationChanged = true;
-        stats.escalationsSent++;
-        await dispatchTaskTelegramNotification({
-          db,
-          task,
-          project,
-          eventType: 'task_overdue',
-          extra: { riskScore, reasonText: reasons.join('; ') }
-        }).catch(() => {});
+        const claim = await claimHourlyDedupSlot(db, `task_proactive:${task.id}:overdue`, {
+          kind: 'task_proactive',
+          target: String(task.id),
+          ttlSeconds: 3600,
+        });
+        if (claim.allowed) {
+          sentStages.add('overdue_notified');
+          escalationChanged = true;
+          stats.escalationsSent++;
+          await dispatchTaskTelegramNotification({
+            db,
+            task,
+            project,
+            eventType: 'task_overdue',
+            extra: { riskScore, reasonText: reasons.join('; ') }
+          }).catch(() => {});
+        }
       }
 
       if (
@@ -362,19 +407,26 @@ export async function runProactiveTaskMonitor(db: any): Promise<{
         !sentStages.has('manager_escalation') &&
         canSendRoutineMessage
       ) {
-        sentStages.add('manager_escalation');
-        escalationChanged = true;
-        stats.escalationsSent++;
-        await dispatchTaskTelegramNotification({
-          db,
-          task,
-          project,
-          eventType: 'task_escalation',
-          extra: {
-            riskScore,
-            reasonText: reasons.join('; ') || 'Просрочка дедлайна свыше 6 рабочих часов.'
-          }
-        }).catch(() => {});
+        const claim = await claimHourlyDedupSlot(db, `task_proactive:${task.id}:escalation`, {
+          kind: 'task_proactive',
+          target: String(task.id),
+          ttlSeconds: 3600,
+        });
+        if (claim.allowed) {
+          sentStages.add('manager_escalation');
+          escalationChanged = true;
+          stats.escalationsSent++;
+          await dispatchTaskTelegramNotification({
+            db,
+            task,
+            project,
+            eventType: 'task_escalation',
+            extra: {
+              riskScore,
+              reasonText: reasons.join('; ') || 'Просрочка дедлайна свыше 6 рабочих часов.'
+            }
+          }).catch(() => {});
+        }
       }
 
       // 5. Smart Autopilot shift (strictly only in 'autopilot' mode, max 1 auto shift)
@@ -384,44 +436,51 @@ export async function runProactiveTaskMonitor(db: any): Promise<{
         Number(task.rescheduled_count || 0) < 1 &&
         !sentStages.has('autopilot_shifted')
       ) {
-        const maxShift = Math.max(1, Math.min(5, Number(project?.max_auto_shift_days || 2)));
-        const smartSlot = await findNextWorkingSlotWithLowLoad(
-          db,
-          execId || null,
-          String(task.deadLine || localParts.dateKey),
-          1,
-          maxShift
-        );
+        const claim = await claimHourlyDedupSlot(db, `task_proactive:${task.id}:autopilot_shift`, {
+          kind: 'task_proactive',
+          target: String(task.id),
+          ttlSeconds: 3600,
+        });
+        if (claim.allowed) {
+          const maxShift = Math.max(1, Math.min(5, Number(project?.max_auto_shift_days || 2)));
+          const smartSlot = await findNextWorkingSlotWithLowLoad(
+            db,
+            execId || null,
+            String(task.deadLine || localParts.dateKey),
+            1,
+            maxShift
+          );
 
-        const shiftResult = await rescheduleTaskCascade(
-          db,
-          task.id,
-          smartSlot.shiftDays,
-          `Умный автопилот ИИ: ${smartSlot.workloadNote}`,
-          'ai'
-        );
+          const shiftResult = await rescheduleTaskCascade(
+            db,
+            task.id,
+            smartSlot.shiftDays,
+            `Умный автопилот ИИ: ${smartSlot.workloadNote}`,
+            'ai'
+          );
 
-        sentStages.add('autopilot_shifted');
-        escalationChanged = true;
-        stats.autoShifted++;
+          sentStages.add('autopilot_shifted');
+          escalationChanged = true;
+          stats.autoShifted++;
 
-        await db.run(
-          `UPDATE tasks SET last_ai_check_at = ? WHERE id = ?`,
-          [nowIso, task.id]
-        ).catch(() => {});
+          await db.run(
+            `UPDATE tasks SET last_ai_check_at = ? WHERE id = ?`,
+            [nowIso, task.id]
+          ).catch(() => {});
 
-        await dispatchTaskTelegramNotification({
-          db,
-          task,
-          project,
-          eventType: 'task_rescheduled',
-          extra: {
-            previousDeadline: shiftResult.previousDeadline,
-            newDeadline: shiftResult.newDeadline,
-            shiftDays: smartSlot.shiftDays,
-            cascadedCount: shiftResult.cascadedTasksCount
-          }
-        }).catch(() => {});
+          await dispatchTaskTelegramNotification({
+            db,
+            task,
+            project,
+            eventType: 'task_rescheduled',
+            extra: {
+              previousDeadline: shiftResult.previousDeadline,
+              newDeadline: shiftResult.newDeadline,
+              shiftDays: smartSlot.shiftDays,
+              cascadedCount: shiftResult.cascadedTasksCount
+            }
+          }).catch(() => {});
+        }
       }
 
       if (escalationChanged) {
@@ -437,6 +496,7 @@ export async function runProactiveTaskMonitor(db: any): Promise<{
     console.error('[Proactive Task Monitor Error]:', err?.message || err);
     return stats;
   } finally {
+    if (cronLock) await releaseDistributedCronLock(db, 'proactive_task_monitor', cronLock);
     isMonitorRunning = false;
   }
 }
@@ -448,8 +508,11 @@ export async function runProactiveTaskMonitor(db: any): Promise<{
 export async function sendMorningAndEveningDigests(db: any) {
   if (isDigestRunning) return;
   isDigestRunning = true;
+  let digestLock: string | null = null;
 
   try {
+    digestLock = await acquireDistributedCronLock(db, 'revisor_digests', 240);
+    if (!digestLock) return;
     await ensureRevisorSchema(db);
     const now = new Date();
     const localParts = getLocalTimeParts(now, 'Europe/Moscow');
@@ -519,32 +582,43 @@ export async function sendMorningAndEveningDigests(db: any) {
         const uStatus = String(u.status || 'active').toLowerCase();
         if (uStatus === 'dismissed' || uStatus === 'inactive' || uStatus === 'deleted') continue;
 
+        const morningClaim = await claimHourlyDedupSlot(db, `digest:morning:${eid}:${localParts.dateKey}`, {
+          kind: 'digest_morning',
+          target: eid,
+          ttlSeconds: 72000,
+        });
+        if (!morningClaim.allowed) continue;
+
         const sorted = [...empTasks].sort((a, b) => String(a.deadLine || '').localeCompare(String(b.deadLine || ''))).slice(0, 5);
 
         await db.run(
-          `INSERT INTO revisor_digest_logs (id, company_id, user_id, digest_type, date_key, sent_at) VALUES (?, ?, ?, 'morning', ?, ?)`,
-          [`dig_m_${Date.now()}_${eid}`, u.company_id || null, eid, localParts.dateKey, now.toISOString()]
+          `INSERT INTO revisor_digest_logs (id, company_id, user_id, digest_type, date_key, sent_at)
+           VALUES (?, ?, ?, 'morning', ?, ?)
+           ON CONFLICT (id) DO NOTHING`,
+          [`dig_m_${localParts.dateKey}_${eid}`, u.company_id || null, eid, localParts.dateKey, now.toISOString()]
         ).catch(() => {});
 
         const morningTitle = '☀️ Утренний фокус ИИ-Ревизора на сегодня';
         const morningBody = `Активных задач: ${empTasks.length}. Главные: ${sorted.slice(0, 2).map(t => t.title || t.taskTitle).join(', ')}.`;
-        await db.run(
-          `INSERT INTO notifications (id, userId, title, message, type, isRead, timestamp, actionUrl)
-           VALUES (?, ?, ?, ?, 'task_digest', 0, CURRENT_TIMESTAMP, '/cabinet/revisor')`,
-          [
-            `notif_mb_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-            eid,
-            morningTitle,
-            morningBody
-          ]
-        ).catch(() => {});
+        await insertInAppNotificationOnce(db, {
+          id: `notif_mb_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+          userId: eid,
+          title: morningTitle,
+          message: morningBody,
+          type: 'task_digest',
+          actionUrl: '/cabinet/revisor',
+          dedupKey: `inapp_digest:morning:${eid}:${localParts.dateKey}`,
+          ttlSeconds: 72000,
+        });
 
         sendWebPushToUser(db, String(eid), {
           title: morningTitle,
           body: morningBody,
           url: '/cabinet/revisor',
           tag: `revisor-morning-${eid}-${localParts.dateKey}`,
-          category: 'tasks'
+          category: 'tasks',
+          dedupKey: `push_digest:morning:${eid}:${localParts.dateKey}`,
+          dedupTtlSeconds: 72000,
         }).catch(() => {});
 
         const safeUserTg = normalizeChatId(u.telegram_id, u.id, isFlagshipScope(u.company_id, u.id));
@@ -564,7 +638,9 @@ export async function sendMorningAndEveningDigests(db: any) {
             blocks: morningBuilt.blocks,
             markdown: morningBuilt.fallbackMarkdown,
             buttons: morningBuilt.buttonsString,
-            botToken
+            botToken,
+            dedupKey: `tg_digest:morning:${eid}:${localParts.dateKey}`,
+            dedupTtlSeconds: 72000,
           }).catch((e) => {
             if (!isTelegramClientError(e?.message)) console.warn('[Morning Brief TG]', e?.message);
           });
@@ -655,31 +731,42 @@ export async function sendMorningAndEveningDigests(db: any) {
 
         if (!directorTarget?.id && tgTargetChats.size === 0) continue;
 
+        const eveningClaim = await claimHourlyDedupSlot(db, `digest:evening:${compKey}:${localParts.dateKey}`, {
+          kind: 'digest_evening',
+          target: compKey,
+          ttlSeconds: 72000,
+        });
+        if (!eveningClaim.allowed) continue;
+
         await db.run(
-          `INSERT INTO revisor_digest_logs (id, company_id, user_id, digest_type, date_key, sent_at) VALUES (?, ?, ?, 'evening', ?, ?)`,
-          [`dig_e_${Date.now()}_${compKey}`, compKey, directorTarget?.id || compKey, localParts.dateKey, now.toISOString()]
+          `INSERT INTO revisor_digest_logs (id, company_id, user_id, digest_type, date_key, sent_at)
+           VALUES (?, ?, ?, 'evening', ?, ?)
+           ON CONFLICT (id) DO NOTHING`,
+          [`dig_e_${localParts.dateKey}_${compKey}`, compKey, directorTarget?.id || compKey, localParts.dateKey, now.toISOString()]
         ).catch(() => {});
 
         const msg = `Активных задач: ${compTasks.length}, в зоне повышенного риска: ${highRisk.length}, с отмеченными затруднениями: ${stuckTasks.length}.`;
         const eveningTitle = '🌙 Вечерний радар руководителя (ИИ-Ревизор)';
         if (directorTarget?.id) {
-          await db.run(
-            `INSERT INTO notifications (id, userId, title, message, type, isRead, timestamp, actionUrl)
-             VALUES (?, ?, ?, ?, 'task_digest', 0, CURRENT_TIMESTAMP, '/cabinet/revisor/doctor')`,
-            [
-              `notif_eb_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-              directorTarget.id,
-              eveningTitle,
-              msg
-            ]
-          ).catch(() => {});
+          await insertInAppNotificationOnce(db, {
+            id: `notif_eb_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+            userId: String(directorTarget.id),
+            title: eveningTitle,
+            message: msg,
+            type: 'task_digest',
+            actionUrl: '/cabinet/revisor/doctor',
+            dedupKey: `inapp_digest:evening:${compKey}:${directorTarget.id}:${localParts.dateKey}`,
+            ttlSeconds: 72000,
+          });
 
           sendWebPushToUser(db, String(directorTarget.id), {
             title: eveningTitle,
             body: msg,
             url: '/cabinet/revisor/doctor',
             tag: `revisor-evening-${compKey}-${localParts.dateKey}`,
-            category: 'tasks'
+            category: 'tasks',
+            dedupKey: `push_digest:evening:${compKey}:${directorTarget.id}:${localParts.dateKey}`,
+            dedupTtlSeconds: 72000,
           }).catch(() => {});
         }
 
@@ -707,7 +794,9 @@ export async function sendMorningAndEveningDigests(db: any) {
               blocks: radarBuilt.blocks,
               markdown: radarBuilt.fallbackMarkdown,
               buttons: radarBuilt.buttonsString,
-              botToken
+              botToken,
+              dedupKey: `tg_digest:evening:${compKey}:${localParts.dateKey}`,
+              dedupTtlSeconds: 72000,
             }).catch(() => {});
           }
         }
@@ -716,6 +805,7 @@ export async function sendMorningAndEveningDigests(db: any) {
   } catch (err: any) {
     console.error('[Revisor Digest Error]:', err?.message || err);
   } finally {
+    if (digestLock) await releaseDistributedCronLock(db, 'revisor_digests', digestLock);
     isDigestRunning = false;
   }
 }

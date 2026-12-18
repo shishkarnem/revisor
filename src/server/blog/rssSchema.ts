@@ -157,12 +157,19 @@ export function sanitizeButtonsMatrix(raw: unknown): SanitizedTgButtonItem[][] {
   return rows;
 }
 
+let blogRssSchemaDone = false;
 let blogRssSchemaPromise: Promise<void> | null = null;
 
 export async function ensureSavRssBlogSchema(db: PgDbAdapter): Promise<void> {
+  if (blogRssSchemaDone) return;
   if (blogRssSchemaPromise) return blogRssSchemaPromise;
 
   blogRssSchemaPromise = (async () => {
+    if (typeof db?.ping === 'function' && !(await db.ping(2500))) {
+      blogRssSchemaPromise = null;
+      return;
+    }
+
     const ddlStatements = [
       `ALTER TABLE blog_posts ADD COLUMN IF NOT EXISTS external_id TEXT`,
       `ALTER TABLE blog_posts ADD COLUMN IF NOT EXISTS external_updated_at TEXT`,
@@ -189,6 +196,7 @@ export async function ensureSavRssBlogSchema(db: PgDbAdapter): Promise<void> {
     for (const sql of ddlStatements) {
       await db.exec(sql);
     }
+    blogRssSchemaDone = true;
   })().catch((err) => {
     blogRssSchemaPromise = null;
     throw err;

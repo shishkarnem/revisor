@@ -1,5 +1,11 @@
 import { getDb } from "../db/initDb";
 import {
+  buildDedupHash,
+  claimHourlyDedupSlot,
+  normalizeTextForDedup,
+  releaseDedupSlot
+} from "./dedup/notificationGuard";
+import {
   buildInputRichMessage,
   InputRichBlock,
   InputRichMessage,
@@ -239,6 +245,9 @@ export interface SendTelegramRichMessageOptions {
   secondaryApiBaseUrl?: string;
   timeoutMs?: number;
   fallbackToSendMessage?: boolean;
+  dedupKey?: string;
+  dedupTtlSeconds?: number;
+  skipHourlyDedup?: boolean;
 }
 
 /**
@@ -257,6 +266,7 @@ export async function sendTelegramRichMessage(options: SendTelegramRichMessageOp
   usedFallback?: boolean;
   usedBaseUrl?: string;
   mode?: "rich_message" | "send_message";
+  skippedDuplicate?: boolean;
 }> {
   const config = await getTelegramBotConfig();
   const token = options.botToken || config.botToken;
@@ -284,6 +294,39 @@ export async function sendTelegramRichMessage(options: SendTelegramRichMessageOp
     blocks: options.blocks
   });
   const safeMarkdown = logText || richMessage.markdown || '';
+
+  let dedupLockKey = '';
+  let dedupLockToken: string | null = null;
+  if (!options.skipHourlyDedup) {
+    try {
+      const db = await getDb();
+      const fingerprintSource = normalizeTextForDedup(
+        safeMarkdown || options.html || JSON.stringify(options.blocks || [])
+      );
+      dedupLockKey = options.dedupKey
+        ? `tg:${chatIdStr}:${options.dedupKey}`
+        : `tg_auto:${chatIdStr}:${buildDedupHash(fingerprintSource)}`;
+      const claim = await claimHourlyDedupSlot(db, dedupLockKey, {
+        kind: 'telegram_rich',
+        target: chatIdStr,
+        ttlSeconds: options.dedupTtlSeconds ?? 3600
+      });
+      if (!claim.allowed) {
+        return { ok: true, skippedDuplicate: true, mode: 'rich_message' };
+      }
+      dedupLockToken = claim.token;
+    } catch {
+      // Proceed if dedup check fails unexpectedly
+    }
+  }
+
+  const releaseOnFail = async <T extends { ok: boolean }>(res: T): Promise<T> => {
+    if (!res.ok && dedupLockKey && dedupLockToken) {
+      const db = await getDb().catch(() => null);
+      if (db) await releaseDedupSlot(db, dedupLockKey, dedupLockToken);
+    }
+    return res;
+  };
 
   // 1. Формируем payload для /sendRichMessage по Bot API 10.3
   const payload: Record<string, any> = {
@@ -350,7 +393,7 @@ export async function sendTelegramRichMessage(options: SendTelegramRichMessageOp
         status: "failed",
         rawPayload: jsonResult
       });
-      return { ok: false, error: jsonResult.description, data: jsonResult };
+      return releaseOnFail({ ok: false, error: jsonResult.description, data: jsonResult });
     }
 
     // If a media block URL could not be crawled by Telegram, retry Rich Blocks keeping headings/tables/expandables/buttons
@@ -466,7 +509,7 @@ export async function sendTelegramRichMessage(options: SendTelegramRichMessageOp
     throw new Error(jsonResult.description || `HTTP ${res.status}`);
   } catch (primaryErr: any) {
     if (isTelegramClientError(primaryErr.message)) {
-      return { ok: false, error: primaryErr.message };
+      return releaseOnFail({ ok: false, error: primaryErr.message });
     }
     console.warn(`[Telegram Rich] Primary /sendRichMessage network failure (${primaryUrl}):`, primaryErr.message);
 
@@ -517,7 +560,8 @@ export async function sendTelegramRichMessage(options: SendTelegramRichMessageOp
             replyMarkup: payload.reply_markup,
             botToken: token,
             apiBaseUrl: primaryBase.includes("dialog.ai") ? primaryBase : "https://api.telegram.org",
-            timeoutMs: 20000
+            timeoutMs: 20000,
+            skipHourlyDedup: true
           });
           if (standardResult.ok) {
             return {
@@ -542,7 +586,8 @@ export async function sendTelegramRichMessage(options: SendTelegramRichMessageOp
               replyMarkup: isLast ? payload.reply_markup : undefined,
               botToken: token,
               apiBaseUrl: primaryBase.includes("dialog.ai") ? primaryBase : "https://api.telegram.org",
-              timeoutMs: 20000
+              timeoutMs: 20000,
+              skipHourlyDedup: true
             });
           }
           if (lastRes?.ok) {
@@ -568,7 +613,7 @@ export async function sendTelegramRichMessage(options: SendTelegramRichMessageOp
       rawPayload: { error: primaryErr.message }
     });
 
-    return { ok: false, error: primaryErr.message };
+    return releaseOnFail({ ok: false, error: primaryErr.message });
   }
 }
 
@@ -587,7 +632,10 @@ export async function sendTelegramMessage(options: {
   apiBaseUrl?: string;
   secondaryApiBaseUrl?: string;
   timeoutMs?: number;
-}): Promise<{ ok: boolean; result?: any; data?: any; error?: string; usedFallback?: boolean; usedBaseUrl?: string }> {
+  dedupKey?: string;
+  dedupTtlSeconds?: number;
+  skipHourlyDedup?: boolean;
+}): Promise<{ ok: boolean; result?: any; data?: any; error?: string; usedFallback?: boolean; usedBaseUrl?: string; skippedDuplicate?: boolean }> {
   // Если явно запрошен rich message или переданы buttons в строковом формате
   if (options.useRichMessage || (options.buttons && typeof options.buttons === 'string')) {
     return sendTelegramRichMessage({
@@ -598,7 +646,10 @@ export async function sendTelegramMessage(options: {
       botToken: options.botToken,
       apiBaseUrl: options.apiBaseUrl,
       secondaryApiBaseUrl: options.secondaryApiBaseUrl,
-      timeoutMs: options.timeoutMs
+      timeoutMs: options.timeoutMs,
+      dedupKey: options.dedupKey,
+      dedupTtlSeconds: options.dedupTtlSeconds,
+      skipHourlyDedup: options.skipHourlyDedup
     });
   }
 
@@ -619,6 +670,36 @@ export async function sendTelegramMessage(options: {
   if (!rawChatId || rawChatId === '0' || rawChatId === 'null' || rawChatId === 'undefined') {
     return { ok: false, error: "Не указан ID чата Telegram (chat_id пуст или некорректен)" };
   }
+
+  let dedupLockKey = '';
+  let dedupLockToken: string | null = null;
+  if (!options.skipHourlyDedup) {
+    try {
+      const db = await getDb();
+      dedupLockKey = options.dedupKey
+        ? `tg:${rawChatId}:${options.dedupKey}`
+        : `tg_auto:${rawChatId}:${buildDedupHash(normalizeTextForDedup(options.text || ''))}`;
+      const claim = await claimHourlyDedupSlot(db, dedupLockKey, {
+        kind: 'telegram_msg',
+        target: rawChatId,
+        ttlSeconds: options.dedupTtlSeconds ?? 3600
+      });
+      if (!claim.allowed) {
+        return { ok: true, skippedDuplicate: true };
+      }
+      dedupLockToken = claim.token;
+    } catch {
+      // Proceed if dedup check fails
+    }
+  }
+
+  const releaseOnFail = async <T extends { ok: boolean }>(res: T): Promise<T> => {
+    if (!res.ok && dedupLockKey && dedupLockToken) {
+      const db = await getDb().catch(() => null);
+      if (db) await releaseDedupSlot(db, dedupLockKey, dedupLockToken);
+    }
+    return res;
+  };
 
   // Telegram maximum message limit is 4096 characters
   let safeText = options.text || '';
@@ -665,7 +746,7 @@ export async function sendTelegramMessage(options: {
     // Прокси работает штатно, повторные попытки на direct Telegram бессмысленны
     if (isTelegramClientError(data.description)) {
       console.info(`[Telegram] Telegram API rejected message: ${data.description} (chat: ${rawChatId})`);
-      return { ok: false, error: data.description, data };
+      return releaseOnFail({ ok: false, error: data.description, data });
     }
 
     // Auto-retry without parse_mode if Markdown entities caused a formatting error
@@ -722,7 +803,7 @@ export async function sendTelegramMessage(options: {
     throw new Error(data.description || `HTTP ${res.status}`);
   } catch (primaryErr: any) {
     if (isTelegramClientError(primaryErr.message)) {
-      return { ok: false, error: primaryErr.message };
+      return releaseOnFail({ ok: false, error: primaryErr.message });
     }
 
     console.warn(`[Telegram] Primary endpoint network failure (${primaryUrl}):`, primaryErr.message);
@@ -751,7 +832,7 @@ export async function sendTelegramMessage(options: {
         }
 
         if (isTelegramClientError(dataFb.description)) {
-          return { ok: false, error: dataFb.description, data: dataFb };
+          return releaseOnFail({ ok: false, error: dataFb.description, data: dataFb });
         }
 
         // Retry fallback without parse_mode if entities failed
@@ -797,9 +878,9 @@ export async function sendTelegramMessage(options: {
           }
         }
 
-        return { ok: false, error: dataFb.description || `Fallback HTTP ${resFb.status}` };
+        return releaseOnFail({ ok: false, error: dataFb.description || `Fallback HTTP ${resFb.status}` });
       } catch (fbErr: any) {
-        return { ok: false, error: `Fallback failed: ${fbErr.message}` };
+        return releaseOnFail({ ok: false, error: `Fallback failed: ${fbErr.message}` });
       }
     }
 
@@ -810,7 +891,7 @@ export async function sendTelegramMessage(options: {
       rawPayload: { error: primaryErr.message }
     });
 
-    return { ok: false, error: primaryErr.message };
+    return releaseOnFail({ ok: false, error: primaryErr.message });
   }
 }
 

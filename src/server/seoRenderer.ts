@@ -27,6 +27,10 @@ export function resolveSiteOrigin(req: Request): string {
   return `${scheme}://${rawHost}`;
 }
 
+function safeJsonLdScript(data: unknown): string {
+  return `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`;
+}
+
 function replaceMetaTags(html: string, opts: {
   origin: string;
   canonicalUrl: string;
@@ -51,42 +55,42 @@ function replaceMetaTags(html: string, opts: {
   const safeKeywords = escapeHtml(opts.keywords || '');
 
   let out = html
-    .replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`)
-    .replace(/<meta name="title" content="[^"]*"\s*\/?>/i, `<meta name="title" content="${safeTitle}" />`)
-    .replace(/<meta name="description" content="[^"]*"\s*\/?>/i, `<meta name="description" content="${safeDesc}" />`)
-    .replace(/<link rel="canonical" href="[^"]*"\s*\/?>/i, `<link rel="canonical" href="${safeUrl}" />`)
-    .replace(/<meta property="og:type" content="[^"]*"\s*\/?>/i, `<meta property="og:type" content="${opts.ogType || 'website'}" />`)
-    .replace(/<meta property="og:url" content="[^"]*"\s*\/?>/i, `<meta property="og:url" content="${safeUrl}" />`)
-    .replace(/<meta property="og:title" content="[^"]*"\s*\/?>/i, `<meta property="og:title" content="${safeOgTitle}" />`)
-    .replace(/<meta property="og:description" content="[^"]*"\s*\/?>/i, `<meta property="og:description" content="${safeOgDesc}" />`)
-    .replace(/<meta property="og:image" content="[^"]*"\s*\/?>/i, `<meta property="og:image" content="${safeImage}" />`)
-    .replace(/<meta property="og:image:secure_url" content="[^"]*"\s*\/?>/i, `<meta property="og:image:secure_url" content="${safeImage}" />`)
-    .replace(/<meta property="og:image:alt" content="[^"]*"\s*\/?>/i, `<meta property="og:image:alt" content="${safeOgTitle}" />`)
-    .replace(/<meta property="vk:image" content="[^"]*"\s*\/?>/i, `<meta property="vk:image" content="${safeImage}" />`)
-    .replace(/<link rel="image_src" href="[^"]*"\s*\/?>/i, `<link rel="image_src" href="${safeImage}" />`)
-    .replace(/<meta (?:name|property)="twitter:url" content="[^"]*"\s*\/?>/i, `<meta name="twitter:url" content="${safeUrl}" />`)
-    .replace(/<meta (?:name|property)="twitter:title" content="[^"]*"\s*\/?>/i, `<meta name="twitter:title" content="${safeOgTitle}" />`)
-    .replace(/<meta (?:name|property)="twitter:description" content="[^"]*"\s*\/?>/i, `<meta name="twitter:description" content="${safeOgDesc}" />`)
-    .replace(/<meta (?:name|property)="twitter:image" content="[^"]*"\s*\/?>/i, `<meta name="twitter:image" content="${safeImage}" />`)
-    .replace(/<meta (?:name|property)="twitter:image:alt" content="[^"]*"\s*\/?>/i, `<meta name="twitter:image:alt" content="${safeOgTitle}" />`)
-    .replace(/https:\/\/ii-rr\.ru\//g, `${opts.origin}/`)
+    .replace(/<title>[\s\S]*?<\/title>/i, () => `<title>${safeTitle}</title>`)
+    .replace(/<meta name="title" content="[^"]*"\s*\/?>/i, () => `<meta name="title" content="${safeTitle}" />`)
+    .replace(/<meta name="description" content="[^"]*"\s*\/?>/i, () => `<meta name="description" content="${safeDesc}" />`)
+    .replace(/<link rel="canonical" href="[^"]*"\s*\/?>/i, () => `<link rel="canonical" href="${safeUrl}" />`)
+    .replace(/<meta property="og:type" content="[^"]*"\s*\/?>/i, () => `<meta property="og:type" content="${opts.ogType || 'website'}" />`)
+    .replace(/<meta property="og:url" content="[^"]*"\s*\/?>/i, () => `<meta property="og:url" content="${safeUrl}" />`)
+    .replace(/<meta property="og:title" content="[^"]*"\s*\/?>/i, () => `<meta property="og:title" content="${safeOgTitle}" />`)
+    .replace(/<meta property="og:description" content="[^"]*"\s*\/?>/i, () => `<meta property="og:description" content="${safeOgDesc}" />`)
+    .replace(/<meta property="og:image" content="[^"]*"\s*\/?>/i, () => `<meta property="og:image" content="${safeImage}" />`)
+    .replace(/<meta property="og:image:secure_url" content="[^"]*"\s*\/?>/i, () => `<meta property="og:image:secure_url" content="${safeImage}" />`)
+    .replace(/<meta property="og:image:alt" content="[^"]*"\s*\/?>/i, () => `<meta property="og:image:alt" content="${safeOgTitle}" />`)
+    .replace(/<meta property="vk:image" content="[^"]*"\s*\/?>/i, () => `<meta property="vk:image" content="${safeImage}" />`)
+    .replace(/<link rel="image_src" href="[^"]*"\s*\/?>/i, () => `<link rel="image_src" href="${safeImage}" />`)
+    .replace(/<meta (?:name|property)="twitter:url" content="[^"]*"\s*\/?>/i, () => `<meta name="twitter:url" content="${safeUrl}" />`)
+    .replace(/<meta (?:name|property)="twitter:title" content="[^"]*"\s*\/?>/i, () => `<meta name="twitter:title" content="${safeOgTitle}" />`)
+    .replace(/<meta (?:name|property)="twitter:description" content="[^"]*"\s*\/?>/i, () => `<meta name="twitter:description" content="${safeOgDesc}" />`)
+    .replace(/<meta (?:name|property)="twitter:image" content="[^"]*"\s*\/?>/i, () => `<meta name="twitter:image" content="${safeImage}" />`)
+    .replace(/<meta (?:name|property)="twitter:image:alt" content="[^"]*"\s*\/?>/i, () => `<meta name="twitter:image:alt" content="${safeOgTitle}" />`)
+    .replace(/https:\/\/ii-rr\.ru\//g, () => `${opts.origin}/`)
     .replace(/"\/file\/21\/iirrsocial\.jpg"/g, `"https://file.pro-talk.ru/tgf/GTUpJwQ9JCkYKglyGHQMIl8GO04QAiFmJgkpPTkpNBwHWRxecSN9Yw0KMg0ZEyETAjceCgoBGFEKDR4QURx7Lj84bBYpNQQeLA8YFgdnGHEWMGMtN05yTm9kWVx2bl1SGBMkTzhDL1JEJjw_EgstGT0CNywaIC0xBGA3AAwZVgAuOy4GJH9dVHVpW19rZFYD.jpg"`)
     .replace(/"\/file\/36\/rr-logo\.png"/g, `"https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGNjO04SHD8GHjUsO189BgAAQTVZKRhQHAVJFUoZEyQqNS0sKx1iPW8KBggIdgUjExITMzg4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png"`);
 
   if (opts.ogImageWidth === null) {
     out = out.replace(/<meta property="og:image:width" content="[^"]*"\s*\/?>\s*/i, '');
   } else if (opts.ogImageWidth) {
-    out = out.replace(/<meta property="og:image:width" content="[^"]*"\s*\/?>/i, `<meta property="og:image:width" content="${opts.ogImageWidth}" />`);
+    out = out.replace(/<meta property="og:image:width" content="[^"]*"\s*\/?>/i, () => `<meta property="og:image:width" content="${opts.ogImageWidth}" />`);
   }
 
   if (opts.ogImageHeight === null) {
     out = out.replace(/<meta property="og:image:height" content="[^"]*"\s*\/?>\s*/i, '');
   } else if (opts.ogImageHeight) {
-    out = out.replace(/<meta property="og:image:height" content="[^"]*"\s*\/?>/i, `<meta property="og:image:height" content="${opts.ogImageHeight}" />`);
+    out = out.replace(/<meta property="og:image:height" content="[^"]*"\s*\/?>/i, () => `<meta property="og:image:height" content="${opts.ogImageHeight}" />`);
   }
 
   if (safeKeywords) {
-    out = out.replace(/<meta name="keywords" content="[^"]*"\s*\/?>/i, `<meta name="keywords" content="${safeKeywords}" />`);
+    out = out.replace(/<meta name="keywords" content="[^"]*"\s*\/?>/i, () => `<meta name="keywords" content="${safeKeywords}" />`);
   }
 
   if (opts.replaceRootJsonLd) {
@@ -94,7 +98,8 @@ function replaceMetaTags(html: string, opts: {
   }
 
   if (opts.extraHeadJsonLd) {
-    out = out.replace('</head>', `${opts.extraHeadJsonLd}\n</head>`);
+    const extraHead = opts.extraHeadJsonLd;
+    out = out.replace('</head>', () => `${extraHead}\n</head>`);
   }
 
   return out;
@@ -119,7 +124,6 @@ export async function handleRobotsTxt(req: Request, res: Response): Promise<void
     'Allow: /site.webmanifest',
     'Allow: /yandex-tableau.json',
     'Allow: /browserconfig.xml',
-    'Allow: /og-banner.png',
     'Disallow: /cabinet/',
     'Disallow: /system-admin/',
     'Disallow: /api/',
@@ -332,10 +336,73 @@ export async function handleLlmsTxt(req: Request, res: Response, getDb: () => Pr
   }
 }
 
+const SSR_CACHE_TTL_MS = 60_000;
+let cachedMetrikaRaw: { value: string; expiresAt: number } | null = null;
+let cachedHomeData: { posts: any[]; reviews: any[]; expiresAt: number } | null = null;
+
+function withSsrDeadline<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise<T>((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(fallback);
+      }
+    }, ms);
+    promise.then(
+      (val) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(val);
+        }
+      },
+      () => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(fallback);
+        }
+      }
+    );
+  });
+}
+
+async function getSsrMetrikaIds(db: PgDbAdapter): Promise<string[]> {
+  const metrikaRawEnv = [
+    process.env.YANDEX_METRIKA_IDS,
+    process.env.YANDEX_METRIKA_ID,
+    process.env.VITE_YANDEX_METRIKA_IDS,
+    process.env.VITE_YANDEX_METRIKA_ID,
+  ].filter(Boolean).join(',');
+
+  let dbVal = cachedMetrikaRaw && cachedMetrikaRaw.expiresAt > Date.now() ? cachedMetrikaRaw.value : '';
+  if (!cachedMetrikaRaw || cachedMetrikaRaw.expiresAt <= Date.now()) {
+    const metrikaRow = await withSsrDeadline(
+      db.get("SELECT value FROM system_settings WHERE key = 'yandex_metrika_ids'").catch(() => null),
+      1500,
+      null
+    );
+    if (metrikaRow && typeof metrikaRow.value === 'string') {
+      dbVal = metrikaRow.value;
+      cachedMetrikaRaw = { value: dbVal, expiresAt: Date.now() + SSR_CACHE_TTL_MS };
+    }
+  }
+
+  return Array.from(
+    new Set(
+      `${metrikaRawEnv},${dbVal}`
+        .split(/[\s,;]+/)
+        .map((v) => v.trim())
+        .filter((v) => /^\d{5,12}$/.test(v))
+    )
+  );
+}
+
 export function createSeoSsrMiddleware(getDb: () => Promise<PgDbAdapter>) {
   return async (req: Request, res: Response, next: NextFunction) => {
     const ua = req.headers['user-agent'] || '';
-    const isBot = /googlebot|google-extended|yandex|yandexfavicon|yandexadditional|yandexrenderresourcesbot|vkshare|vkrobot|mail\.ru_bot|odklbot|telegrambot|twitterbot|whatsapp|viber|maxbot|facebookexternalhit|bingbot|bingpreview|gptbot|oai-searchbot|chatgpt-user|perplexitybot|claudebot|anthropic|deepseek|mistral|meta-externalagent|ccbot|bytespider|applebot|baiduspider|duckduckbot|linkedinbot|discordbot|slackbot|ok\.ru|skypeuripreview|embedly|redditbot|seznambot|ahrefsbot|semrushbot|crawler|spider|slurp|seekport|petalbot|headlesschrome|lighthouse|curl|undici|node-fetch|python-requests|go-http-client|axios|got|okhttp|linkpreview|iframely|opengraph/i.test(ua);
+    const isBot = /googlebot|google-extended|yandex|yandexfavicon|yandexadditional|yandexrenderresourcesbot|vkshare|vkrobot|mail\.ru_bot|odklbot|telegrambot|twitterbot|whatsapp|viber|maxbot|facebookexternalhit|bingbot|bingpreview|gptbot|oai-searchbot|chatgpt-user|perplexitybot|claudebot|anthropic|deepseek|mistral|meta-externalagent|ccbot|bytespider|applebot|baiduspider|duckduckbot|linkedinbot|discordbot|slackbot|ok\.ru|skypeuripreview|embedly|redditbot|seznambot|ahrefsbot|semrushbot|crawler|spider|slurp|seekport|petalbot|headlesschrome|lighthouse|curl|undici|node-fetch|python-requests|axios|got|okhttp|linkpreview|iframely|opengraph/i.test(ua);
     const isSsrTest = req.query.ssr === '1';
 
     if (req.path.startsWith('/api/') || req.path.startsWith('/uploads/') || req.path.startsWith('/assets/') || req.path.startsWith('/images/') || req.path.startsWith('/file/') || req.path.startsWith('/@') || req.path.startsWith('/src/') || req.path.startsWith('/node_modules/') || req.path.includes('.')) {
@@ -362,23 +429,7 @@ export function createSeoSsrMiddleware(getDb: () => Promise<PgDbAdapter>) {
       const db = await getDb();
       const cleanPath = req.path.replace(/\/$/, '') || '/';
 
-      const metrikaRawEnv = [
-        process.env.YANDEX_METRIKA_IDS,
-        process.env.YANDEX_METRIKA_ID,
-        process.env.VITE_YANDEX_METRIKA_IDS,
-        process.env.VITE_YANDEX_METRIKA_ID,
-      ].filter(Boolean).join(',');
-      const metrikaRow = await db
-        .get("SELECT value FROM system_settings WHERE key = 'yandex_metrika_ids'")
-        .catch(() => null);
-      const metrikaIds = Array.from(
-        new Set(
-          `${metrikaRawEnv},${metrikaRow?.value || ''}`
-            .split(/[\s,;]+/)
-            .map((v) => v.trim())
-            .filter((v) => /^\d{5,12}$/.test(v))
-        )
-      );
+      const metrikaIds = await getSsrMetrikaIds(db);
 
       const injectMetrika = (htmlDoc: string): string => {
         if (!metrikaIds.length) return htmlDoc;
@@ -407,15 +458,20 @@ export function createSeoSsrMiddleware(getDb: () => Promise<PgDbAdapter>) {
           )
           .join('\n');
         return htmlDoc
-          .replace('</head>', `${headScript}\n</head>`)
-          .replace('</body>', `${noscriptImgs}\n</body>`);
+          .replace('</head>', () => `${headScript}\n</head>`)
+          .replace('</body>', () => `${noscriptImgs}\n</body>`);
       };
 
       const renderSemanticOrPass = (htmlWithMeta: string, semanticBody: string) => {
         const finalHtml = injectMetrika(htmlWithMeta);
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+        res.setHeader('Pragma', 'no-cache');
+        res.setHeader('Expires', '0');
+        res.setHeader('Surrogate-Control', 'no-store');
+        res.setHeader('Vary', 'Accept, User-Agent');
         if (isBot || isSsrTest) {
-          return res.send(finalHtml.replace('<div id="root"></div>', `<div id="root">${semanticBody}</div>`));
+          return res.send(finalHtml.replace('<div id="root"></div>', () => `<div id="root">${semanticBody}</div>`));
         }
         return res.send(finalHtml);
       };
@@ -423,9 +479,13 @@ export function createSeoSsrMiddleware(getDb: () => Promise<PgDbAdapter>) {
       if (cleanPath.startsWith('/blog')) {
         const rawSlug = cleanPath.replace(/^\/blog\/?(?:post\/?)?/, '');
         if (rawSlug) {
-          const post = await db.get(
-            'SELECT * FROM blog_posts WHERE (slug = ? OR id = ?) AND (is_published IS NULL OR is_published = TRUE)',
-            [rawSlug, rawSlug]
+          const post = await withSsrDeadline(
+            db.get(
+              'SELECT * FROM blog_posts WHERE (slug = ? OR id = ?) AND (is_published IS NULL OR is_published = TRUE)',
+              [rawSlug, rawSlug]
+            ),
+            1800,
+            null
           );
           if (post) {
             const title = post.seoTitle || post.seotitle || post.title;
@@ -479,7 +539,7 @@ export function createSeoSsrMiddleware(getDb: () => Promise<PgDbAdapter>) {
                 publisher: {
                   '@type': 'Organization',
                   name: 'ООО РентРоп — ИИ Ревизор & ИИ Рапорт',
-                  logo: { '@type': 'ImageObject', url: `${origin}/favicon-192.png` }
+                  logo: { '@type': 'ImageObject', url: 'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGNjO04SHD8GHjUsO189BgAAQTVZKRhQHAVJFUoZEyQqNS0sKx1iPW8KBggIdgUjExITMzg4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png' }
                 },
                 keywords
               },
@@ -507,10 +567,10 @@ export function createSeoSsrMiddleware(getDb: () => Promise<PgDbAdapter>) {
               });
             }
 
-            const jsonLd = `<script type="application/ld+json">${JSON.stringify({
+            const jsonLd = safeJsonLdScript({
               '@context': 'https://schema.org',
               '@graph': graph
-            })}</script>`;
+            });
 
             const htmlWithMeta = replaceMetaTags(rawHtml, {
               origin,
@@ -599,15 +659,19 @@ export function createSeoSsrMiddleware(getDb: () => Promise<PgDbAdapter>) {
           }
         }
 
-        const posts = await db.all(
-          `SELECT id, slug, title, summary, category, date, image, cover_image, cover_image_url, is_pinned, pin_order
-           FROM blog_posts
-           WHERE (is_published IS NULL OR is_published = TRUE)
-           ORDER BY CASE WHEN COALESCE(is_pinned, FALSE) = TRUE THEN 0 ELSE 1 END ASC, COALESCE(pin_order, 999999) ASC, COALESCE(pinned_at, published_at, created_at) DESC, COALESCE(published_at, created_at) DESC
-           LIMIT 30`
+        const posts = await withSsrDeadline(
+          db.all(
+            `SELECT id, slug, title, summary, category, date, image, cover_image, cover_image_url, is_pinned, pin_order
+             FROM blog_posts
+             WHERE (is_published IS NULL OR is_published = TRUE)
+             ORDER BY CASE WHEN COALESCE(is_pinned, FALSE) = TRUE THEN 0 ELSE 1 END ASC, COALESCE(pin_order, 999999) ASC, COALESCE(pinned_at, published_at, created_at) DESC, COALESCE(published_at, created_at) DESC
+             LIMIT 30`
+          ),
+          1800,
+          []
         );
         const canonical = `${origin}/blog`;
-        const jsonLd = `<script type="application/ld+json">${JSON.stringify({
+        const jsonLd = safeJsonLdScript({
           '@context': 'https://schema.org',
           '@graph': [
             {
@@ -631,7 +695,7 @@ export function createSeoSsrMiddleware(getDb: () => Promise<PgDbAdapter>) {
               ]
             }
           ]
-        })}</script>`;
+        });
 
         const htmlWithMeta = replaceMetaTags(rawHtml, {
           origin,
@@ -668,9 +732,13 @@ export function createSeoSsrMiddleware(getDb: () => Promise<PgDbAdapter>) {
       if (cleanPath === '/academy' || cleanPath.startsWith('/academy/') || cleanPath === '/wiki') {
         const rawAcademySlug = cleanPath.startsWith('/academy/') ? cleanPath.replace(/^\/academy\//, '') : '';
         if (rawAcademySlug) {
-          const lesson = await db.get(
-            'SELECT * FROM academy_posts WHERE (slug = ? OR id = ?) AND is_published = 1 LIMIT 1',
-            [rawAcademySlug, rawAcademySlug]
+          const lesson = await withSsrDeadline(
+            db.get(
+              'SELECT * FROM academy_posts WHERE (slug = ? OR id = ?) AND is_published = 1 LIMIT 1',
+              [rawAcademySlug, rawAcademySlug]
+            ),
+            1800,
+            null
           );
           if (lesson) {
             const lessonCanonical = `${origin}/academy/${lesson.slug || lesson.id}`;
@@ -678,7 +746,7 @@ export function createSeoSsrMiddleware(getDb: () => Promise<PgDbAdapter>) {
             const lessonDesc = lesson.summary || `Пошаговая инструкция Академии ИИ Рапорт: ${lesson.title}`;
             const dateIso = lesson.created_at ? new Date(lesson.created_at).toISOString() : new Date().toISOString();
 
-            const lessonJsonLd = `<script type="application/ld+json">${JSON.stringify({
+            const lessonJsonLd = safeJsonLdScript({
               '@context': 'https://schema.org',
               '@graph': [
                 {
@@ -696,7 +764,7 @@ export function createSeoSsrMiddleware(getDb: () => Promise<PgDbAdapter>) {
                   publisher: {
                     '@type': 'Organization',
                     name: 'ООО РентРоп — ИИ Ревизор & ИИ Рапорт',
-                    logo: { '@type': 'ImageObject', url: `${origin}/favicon-192.png` }
+                    logo: { '@type': 'ImageObject', url: 'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGNjO04SHD8GHjUsO189BgAAQTVZKRhQHAVJFUoZEyQqNS0sKx1iPW8KBggIdgUjExITMzg4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png' }
                   }
                 },
                 {
@@ -708,7 +776,7 @@ export function createSeoSsrMiddleware(getDb: () => Promise<PgDbAdapter>) {
                   ]
                 }
               ]
-            })}</script>`;
+            });
 
             const htmlWithMeta = replaceMetaTags(rawHtml, {
               origin,
@@ -744,9 +812,13 @@ export function createSeoSsrMiddleware(getDb: () => Promise<PgDbAdapter>) {
           }
         }
 
-        const academyPosts = await db.all('SELECT id, slug, title, summary, category, target_role, cover_image FROM academy_posts WHERE is_published = 1 ORDER BY order_index ASC');
+        const academyPosts = await withSsrDeadline(
+          db.all('SELECT id, slug, title, summary, category, target_role, cover_image FROM academy_posts WHERE is_published = 1 ORDER BY order_index ASC'),
+          1800,
+          []
+        );
         const academyCanonical = `${origin}/academy`;
-        const academyJsonLd = `<script type="application/ld+json">${JSON.stringify({
+        const academyJsonLd = safeJsonLdScript({
           '@context': 'https://schema.org',
           '@graph': [
             {
@@ -772,7 +844,7 @@ export function createSeoSsrMiddleware(getDb: () => Promise<PgDbAdapter>) {
               ]
             }
           ]
-        })}</script>`;
+        });
 
         const htmlWithMeta = replaceMetaTags(rawHtml, {
           origin,
@@ -806,7 +878,7 @@ export function createSeoSsrMiddleware(getDb: () => Promise<PgDbAdapter>) {
 
       if (cleanPath === '/oferta' || cleanPath === '/offer') {
         const ofertaCanonical = `${origin}/oferta`;
-        const ofertaJsonLd = `<script type="application/ld+json">${JSON.stringify({
+        const ofertaJsonLd = safeJsonLdScript({
           '@context': 'https://schema.org',
           '@graph': [
             {
@@ -823,7 +895,7 @@ export function createSeoSsrMiddleware(getDb: () => Promise<PgDbAdapter>) {
               ]
             }
           ]
-        })}</script>`;
+        });
 
         const htmlWithMeta = replaceMetaTags(rawHtml, {
           origin,
@@ -848,8 +920,23 @@ export function createSeoSsrMiddleware(getDb: () => Promise<PgDbAdapter>) {
       }
 
       // Homepage '/' (and default public SPA routes) rich semantic SEO SSR
-      const posts = await db.all('SELECT id, slug, title, summary, image, cover_image FROM blog_posts WHERE (is_published IS NULL OR is_published = TRUE) ORDER BY created_at DESC LIMIT 12');
-      const reviews = await db.all('SELECT name, company, text, date, rating FROM landing_reviews ORDER BY created_at DESC LIMIT 6');
+      let posts: any[] = cachedHomeData && cachedHomeData.expiresAt > Date.now() ? cachedHomeData.posts : [];
+      let reviews: any[] = cachedHomeData && cachedHomeData.expiresAt > Date.now() ? cachedHomeData.reviews : [];
+      if (!cachedHomeData || cachedHomeData.expiresAt <= Date.now()) {
+        const [fetchedPosts, fetchedReviews] = await withSsrDeadline(
+          Promise.all([
+            db.all('SELECT id, slug, title, summary, image, cover_image FROM blog_posts WHERE (is_published IS NULL OR is_published = TRUE) ORDER BY created_at DESC LIMIT 12'),
+            db.all('SELECT name, company, text, date, rating FROM landing_reviews ORDER BY created_at DESC LIMIT 6')
+          ]),
+          1800,
+          [posts, reviews] as [any[], any[]]
+        );
+        posts = fetchedPosts || [];
+        reviews = fetchedReviews || [];
+        if (posts.length > 0 || reviews.length > 0) {
+          cachedHomeData = { posts, reviews, expiresAt: Date.now() + SSR_CACHE_TTL_MS };
+        }
+      }
       const reviewItems = (reviews || []).map((r: any) => ({
         '@type': 'Review',
         author: { '@type': 'Person', name: r.name },
@@ -860,7 +947,7 @@ export function createSeoSsrMiddleware(getDb: () => Promise<PgDbAdapter>) {
           bestRating: 5
         }
       }));
-      const homeExtraJsonLd = `<script type="application/ld+json">${JSON.stringify({
+      const homeExtraJsonLd = safeJsonLdScript({
         '@context': 'https://schema.org',
         '@type': 'ItemList',
         name: 'Экспертные статьи и руководства ИИ Ревизор & ИИ Рапорт',
@@ -871,7 +958,7 @@ export function createSeoSsrMiddleware(getDb: () => Promise<PgDbAdapter>) {
           name: p.title
         })),
         ...(reviewItems.length > 0 ? { review: reviewItems } : {})
-      })}</script>`;
+      });
 
       const htmlWithMeta = replaceMetaTags(rawHtml, {
         origin,

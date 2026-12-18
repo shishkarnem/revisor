@@ -1,4 +1,11 @@
+import crypto from "crypto";
 import { getDb } from "../src/db/initDb";
+import {
+  isProTalkCompletionErrorReply,
+  runProTalkDeduped,
+  sanitizeProTalkText,
+  sendProTalkRestartOnce,
+} from "./protalkSanitizer";
 
 export interface CallProTalkAiOptions {
   prompt: string;
@@ -11,6 +18,8 @@ export interface CallProTalkAiOptions {
   temperature?: number;
   jsonOutput?: boolean;
   timeoutMs?: number;
+  bypassDedup?: boolean;
+  dedupTtlMs?: number;
 }
 
 export interface CallProTalkAiResult {
@@ -83,7 +92,9 @@ export async function callProTalkAi({
   overrideChatId,
   temperature,
   jsonOutput = false,
-  timeoutMs
+  timeoutMs,
+  bypassDedup = false,
+  dedupTtlMs
 }: CallProTalkAiOptions): Promise<CallProTalkAiResult> {
   const db = await getDb();
 
@@ -156,8 +167,11 @@ export async function callProTalkAi({
     sysContent += "\nВАЖНО: Верни ответ СТРОГО в виде чистого валидного JSON без какого-либо разметочного форматирования markdown или тэгов ```json.";
   }
 
-  messages.push({ role: "system", content: sysContent });
-  messages.push({ role: "user", name: formattedChatId, content: prompt });
+  const sanitizedSysContent = sanitizeProTalkText(sysContent);
+  const sanitizedPrompt = sanitizeProTalkText(prompt);
+
+  messages.push({ role: "system", content: sanitizedSysContent });
+  messages.push({ role: "user", name: formattedChatId, content: sanitizedPrompt });
 
   const payload: any = {
     model: formattedChatId,
@@ -193,7 +207,22 @@ export async function callProTalkAi({
 
   let isAborted = false;
   const effectiveTimeoutMs = timeoutMs || 180000;
-  try {
+  const requestHeaders: Record<string, string> = {
+    "Content-Type": "application/json",
+    "Authorization": `Bearer ${finalAuthHeader}`,
+    "X-Model": formattedChatId,
+    "X-Bot-Chat-Id": formattedChatId,
+    "Bot-Chat-Id": formattedChatId,
+    "X-User-Id": formattedChatId,
+    "X-Chat-Id": formattedChatId,
+    "X-Client-Id": formattedChatId,
+    "X-Client-Name": formattedChatId,
+    "Chat-Id": formattedChatId,
+    "User-Id": formattedChatId,
+    "Client-Id": formattedChatId
+  };
+
+  const performCompletion = async () => {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => {
       isAborted = true;
@@ -204,20 +233,7 @@ export async function callProTalkAi({
     try {
       response = await fetch(urlWithParams.toString(), {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${finalAuthHeader}`,
-          "X-Model": formattedChatId,
-          "X-Bot-Chat-Id": formattedChatId,
-          "Bot-Chat-Id": formattedChatId,
-          "X-User-Id": formattedChatId,
-          "X-Chat-Id": formattedChatId,
-          "X-Client-Id": formattedChatId,
-          "X-Client-Name": formattedChatId,
-          "Chat-Id": formattedChatId,
-          "User-Id": formattedChatId,
-          "Client-Id": formattedChatId
-        },
+        headers: requestHeaders,
         body: JSON.stringify(payload),
         signal: controller.signal
       });
@@ -237,12 +253,85 @@ export async function callProTalkAi({
       throw new Error(errorMsg);
     }
 
-    rawData = await response.json();
-    replyText = rawData.choices?.[0]?.message?.content || "";
-  } catch (err: any) {
-    const isTimeout = isAborted || err.name === 'AbortError';
-    errorMsg = isTimeout ? `Превышено время ожидания ответа ИИ (timeout ${Math.round(effectiveTimeoutMs / 1000)}s)` : (err.message || String(err));
-    // Log failure into logs table before re-throwing
+    const json = await response.json();
+    return {
+      json,
+      text: String(json?.choices?.[0]?.message?.content || "")
+    };
+  };
+
+  const executeCompletionAndLog = async (): Promise<CallProTalkAiResult> => {
+    try {
+      const first = await performCompletion();
+      rawData = first.json;
+      replyText = first.text;
+
+      if (isProTalkCompletionErrorReply(replyText)) {
+        console.info(`[ProTalk Recovery] Resetting ${formattedChatId} via single /restart and retrying once`);
+        await sendProTalkRestartOnce({
+          endpointUrl: urlWithParams.toString(),
+          authHeader: finalAuthHeader,
+          formattedChatId,
+          botId,
+          botTokenRaw,
+          extraHeaders: {
+            "X-Model": formattedChatId,
+            "X-Bot-Chat-Id": formattedChatId,
+            "Bot-Chat-Id": formattedChatId,
+            "X-User-Id": formattedChatId,
+            "X-Chat-Id": formattedChatId,
+            "X-Client-Id": formattedChatId,
+            "X-Client-Name": formattedChatId,
+            "Chat-Id": formattedChatId,
+            "User-Id": formattedChatId,
+            "Client-Id": formattedChatId
+          }
+        });
+        const retried = await performCompletion();
+        rawData = retried.json;
+        replyText = retried.text;
+      }
+    } catch (err: any) {
+      const isTimeout = isAborted || err.name === 'AbortError';
+      errorMsg = isTimeout ? `Превышено время ожидания ответа ИИ (timeout ${Math.round(effectiveTimeoutMs / 1000)}s)` : (err.message || String(err));
+      // Log failure into logs table before re-throwing
+      try {
+        await db.run(`
+          INSERT INTO logs (
+            channel_id, user_social_id, user_message, bot_reply,
+            channel_name, bot_id, llm, api_key,
+            tokens_total, tokens_in_source, tokens_out_source,
+            function_error, function_call_params, server_name, tokens_user
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [
+          formattedChatId,
+          effectiveUserId,
+          prompt,
+          '',
+          entityType || 'chat',
+          String(botId),
+          formattedChatId,
+          finalAuthHeader ? `${finalAuthHeader.slice(0, 8)}...` : '',
+          0, 0, 0,
+          errorMsg,
+          JSON.stringify({ temperature: finalTemp, jsonOutput }),
+          'ai.pro-talk.ru',
+          0
+        ]);
+      } catch (logErr) {
+        console.error("Failed to write error log to PostgreSQL BD ProTalk:", logErr);
+      }
+      if (isTimeout) {
+        throw new Error('Превышено время ожидания ответа ИИ');
+      }
+      throw err;
+    }
+
+    // 4. Extract token counts and log interaction
+    const promptTokens = Number(rawData?.usage?.prompt_tokens || Math.ceil(prompt.length / 4));
+    const completionTokens = Number(rawData?.usage?.completion_tokens || Math.ceil(replyText.length / 4));
+    const totalTokens = Number(rawData?.usage?.total_tokens || (promptTokens + completionTokens));
+
     try {
       await db.run(`
         INSERT INTO logs (
@@ -255,69 +344,51 @@ export async function callProTalkAi({
         formattedChatId,
         effectiveUserId,
         prompt,
-        '',
+        replyText,
         entityType || 'chat',
         String(botId),
         formattedChatId,
         finalAuthHeader ? `${finalAuthHeader.slice(0, 8)}...` : '',
-        0, 0, 0,
-        errorMsg,
+        totalTokens,
+        promptTokens,
+        completionTokens,
+        null,
         JSON.stringify({ temperature: finalTemp, jsonOutput }),
         'ai.pro-talk.ru',
-        0
+        totalTokens
       ]);
     } catch (logErr) {
-      console.error("Failed to write error log to PostgreSQL BD ProTalk:", logErr);
+      console.error("Failed to write log to PostgreSQL BD ProTalk:", logErr);
     }
-    if (isTimeout) {
-      throw new Error('Превышено время ожидания ответа ИИ');
-    }
-    throw err;
-  }
 
-  // 4. Extract token counts and log interaction
-  const promptTokens = Number(rawData?.usage?.prompt_tokens || Math.ceil(prompt.length / 4));
-  const completionTokens = Number(rawData?.usage?.completion_tokens || Math.ceil(replyText.length / 4));
-  const totalTokens = Number(rawData?.usage?.total_tokens || (promptTokens + completionTokens));
-
-  try {
-    await db.run(`
-      INSERT INTO logs (
-        channel_id, user_social_id, user_message, bot_reply,
-        channel_name, bot_id, llm, api_key,
-        tokens_total, tokens_in_source, tokens_out_source,
-        function_error, function_call_params, server_name, tokens_user
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `, [
-      formattedChatId,
-      effectiveUserId,
-      prompt,
-      replyText,
-      entityType || 'chat',
-      String(botId),
-      formattedChatId,
-      finalAuthHeader ? `${finalAuthHeader.slice(0, 8)}...` : '',
-      totalTokens,
-      promptTokens,
-      completionTokens,
-      null,
-      JSON.stringify({ temperature: finalTemp, jsonOutput }),
-      'ai.pro-talk.ru',
-      totalTokens
-    ]);
-  } catch (logErr) {
-    console.error("Failed to write log to PostgreSQL BD ProTalk:", logErr);
-  }
-
-  return {
-    reply: replyText,
-    raw: rawData,
-    usage: {
-      prompt_tokens: promptTokens,
-      completion_tokens: completionTokens,
-      total_tokens: totalTokens
-    }
+    return {
+      reply: replyText,
+      raw: rawData,
+      usage: {
+        prompt_tokens: promptTokens,
+        completion_tokens: completionTokens,
+        total_tokens: totalTokens
+      }
+    };
   };
+
+  if (bypassDedup) {
+    return executeCompletionAndLog();
+  }
+
+  const reqFingerprint = crypto
+    .createHash('sha256')
+    .update(`${formattedChatId}\n${sanitizedSysContent}\n${sanitizedPrompt}`)
+    .digest('hex');
+
+  const resolvedDedupTtlMs =
+    typeof dedupTtlMs === 'number' && dedupTtlMs >= 0
+      ? dedupTtlMs
+      : entityType === 'blog_rss_rewrite'
+        ? 15 * 60 * 1000
+        : 20 * 1000;
+
+  return runProTalkDeduped(reqFingerprint, resolvedDedupTtlMs, executeCompletionAndLog);
 }
 
 /**
@@ -516,11 +587,14 @@ export async function runProTalkDirectBotImageAsk({
   }
 
   // 4. Construct payload ensuring strictly ii_rr<cleanUserId>raport format (matching callProTalkAi)
+  const sanitizedImageSysPrompt = sanitizeProTalkText(effectiveSysPrompt);
+  const sanitizedBotMessage = sanitizeProTalkText(botMessage);
+
   const messages = [
     { role: "user", name: logChatId, content: "/restart" },
     { role: "assistant", content: "Диалог перезапущен." },
-    { role: "system", content: effectiveSysPrompt },
-    { role: "user", name: logChatId, content: botMessage }
+    { role: "system", content: sanitizedImageSysPrompt },
+    { role: "user", name: logChatId, content: sanitizedBotMessage }
   ];
 
   const payload: any = {
@@ -544,7 +618,7 @@ export async function runProTalkDirectBotImageAsk({
   let extractedText = "";
   let errorMsg: string | null = null;
 
-  try {
+  const performImageAsk = async () => {
     const response = await fetch(baseApiUrl, {
       method: "POST",
       headers: {
@@ -560,33 +634,53 @@ export async function runProTalkDirectBotImageAsk({
       throw new Error(errorMsg);
     }
 
-    rawResult = await response.json();
+    const parsedJson = await response.json();
+    let out = "";
 
     // Handle array of choices or dialog messages
-    if (Array.isArray(rawResult?.choices) && rawResult.choices.length > 0) {
-      const candidates: string[] = rawResult.choices
+    if (Array.isArray(parsedJson?.choices) && parsedJson.choices.length > 0) {
+      const candidates: string[] = parsedJson.choices
         .map((c: any) => (c?.message?.content || c?.text || c?.delta?.content || '').trim())
         .filter(Boolean);
-      // Find candidate that is not just "AI Reasoning (None): None"
       const realText = candidates.reverse().find((t: string) => !t.match(/^AI Reasoning.*None$/i));
-      extractedText = realText || candidates[0] || '';
+      out = realText || candidates[0] || '';
     }
 
-    if (!extractedText) {
-      extractedText = (
-        rawResult?.reply ||
-        rawResult?.text ||
-        rawResult?.done ||
-        rawResult?.message ||
-        rawResult?.response ||
-        rawResult?.result ||
+    if (!out) {
+      out = (
+        parsedJson?.reply ||
+        parsedJson?.text ||
+        parsedJson?.done ||
+        parsedJson?.message ||
+        parsedJson?.response ||
+        parsedJson?.result ||
         ""
       ).trim();
     }
 
-    // Strip any leading AI Reasoning line if attached to output
-    if (extractedText) {
-      extractedText = extractedText.replace(/^AI Reasoning\s*(?:\([^)]*\))?\s*:\s*(?:None|null|\s*)\s*/i, '').trim();
+    if (out) {
+      out = out.replace(/^AI Reasoning\s*(?:\([^)]*\))?\s*:\s*(?:None|null|\s*)\s*/i, '').trim();
+    }
+    return { parsedJson, out };
+  };
+
+  try {
+    const firstAsk = await performImageAsk();
+    rawResult = firstAsk.parsedJson;
+    extractedText = firstAsk.out;
+
+    if (isProTalkCompletionErrorReply(extractedText)) {
+      console.info(`[ProTalk Recovery] Resetting image session ${logChatId} via single /restart and retrying once`);
+      await sendProTalkRestartOnce({
+        endpointUrl: baseApiUrl,
+        authHeader: finalAuthHeader,
+        formattedChatId: logChatId,
+        botId,
+        botTokenRaw,
+      });
+      const retriedAsk = await performImageAsk();
+      rawResult = retriedAsk.parsedJson;
+      extractedText = retriedAsk.out;
     }
 
     // 5. Intelligent parsing if model responded in structured JSON format

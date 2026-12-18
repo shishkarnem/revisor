@@ -50,6 +50,12 @@ export const ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12
   <rect width="128" height="128" rx="26" fill="url(#rrGold)" mask="url(#rrEmblemMask)" />
 </svg>`;
 
+export const PROTALK_LOGO_URL =
+  'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGNjO04SHD8GHjUsO189BgAAQTVZKRhQHAVJFUoZEyQqNS0sKx1iPW8KBggIdgUjExITMzg4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png';
+
+export const PROTALK_SOCIAL_BANNER_URL =
+  'https://file.pro-talk.ru/tgf/GTUpJwQ9JCkYKglyGHQMIl8GO04QAiFmJgkpPTkpNBwHWRxecSN9Yw0KMg0ZEyETAjceCgoBGFEKDR4QURx7Lj84bBYpNQQeLA8YFgdnGHEWMGMtN05yTm9kWVx2bl1SGBMkTzhDL1JEJjw_EgstGT0CNywaIC0xBGA3AAwZVgAuOy4GJH9dVHVpW19rZFYD.jpg';
+
 const FAVICON_ICO = readPublicAsset('favicon.ico') || Buffer.alloc(0);
 const PNG_48 = readPublicAsset('favicon-48.png') || Buffer.alloc(0);
 const PNG_180 = readPublicAsset('apple-touch-icon.png') || Buffer.alloc(0);
@@ -60,6 +66,10 @@ const SVG_BUF = readPublicAsset('icon.svg');
 
 export function handleFaviconIco(_req: Request, res: Response): void {
   const buf = readPublicAsset('favicon.ico') || FAVICON_ICO;
+  if (!buf || buf.length === 0) {
+    res.redirect(302, PROTALK_LOGO_URL);
+    return;
+  }
   res.setHeader('Content-Type', 'image/x-icon');
   res.setHeader('Cache-Control', 'public, max-age=3600');
   res.send(buf);
@@ -70,6 +80,13 @@ export function handleIconSvg(_req: Request, res: Response): void {
   res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
   res.setHeader('Cache-Control', 'public, max-age=3600');
   res.send(buf ? buf.toString('utf-8') : ICON_SVG);
+}
+
+export function handleMediaRedirect(targetUrl: string) {
+  return (_req: Request, res: Response): void => {
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.redirect(302, targetUrl);
+  };
 }
 
 export function handleSquarePng(size: 48 | 180 | 192 | 512, maskable = false) {
@@ -93,6 +110,10 @@ export function handleSquarePng(size: 48 | 180 | 192 | 512, maskable = false) {
     : PNG_512;
   return (_req: Request, res: Response): void => {
     const buf = readPublicAsset(filename) || cached;
+    if (!buf || buf.length === 0) {
+      res.redirect(302, PROTALK_LOGO_URL);
+      return;
+    }
     res.setHeader('Content-Type', 'image/png');
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.send(buf);
@@ -127,38 +148,14 @@ export function handleSiteManifest(req: Request, res: Response): void {
     categories: ['business', 'productivity'],
     icons: [
       {
-        src: `${origin}/favicon-48.png`,
-        sizes: '48x48',
+        src: PROTALK_LOGO_URL,
+        sizes: '766x753',
         type: 'image/png',
         purpose: 'any',
       },
       {
-        src: `${origin}/favicon-120.png`,
-        sizes: '120x120',
-        type: 'image/png',
-        purpose: 'any',
-      },
-      {
-        src: `${origin}/pwa-192x192.png`,
-        sizes: '192x192',
-        type: 'image/png',
-        purpose: 'any',
-      },
-      {
-        src: `${origin}/pwa-512x512.png`,
-        sizes: '512x512',
-        type: 'image/png',
-        purpose: 'any',
-      },
-      {
-        src: `${origin}/pwa-maskable-192x192.png`,
-        sizes: '192x192',
-        type: 'image/png',
-        purpose: 'maskable',
-      },
-      {
-        src: `${origin}/pwa-maskable-512x512.png`,
-        sizes: '512x512',
+        src: PROTALK_LOGO_URL,
+        sizes: '766x753',
         type: 'image/png',
         purpose: 'maskable',
       },
@@ -171,16 +168,9 @@ export function handleSiteManifest(req: Request, res: Response): void {
     ],
     screenshots: [
       {
-        src: `${origin}/pwa-screenshot-mobile.png`,
-        sizes: '540x720',
-        type: 'image/png',
-        form_factor: 'narrow',
-        label: 'Мобильный кабинет, расчет мотивации и push-уведомления',
-      },
-      {
-        src: `${origin}/pwa-screenshot-wide.png`,
-        sizes: '1280x720',
-        type: 'image/png',
+        src: PROTALK_SOCIAL_BANNER_URL,
+        sizes: '1280x756',
+        type: 'image/jpeg',
         form_factor: 'wide',
         label: 'Командный кабинет ИИ Ревизор & ИИ Рапорт',
       },
@@ -190,19 +180,19 @@ export function handleSiteManifest(req: Request, res: Response): void {
         name: 'Календарь отчетов',
         short_name: 'Календарь',
         url: '/cabinet/raport/calendar',
-        icons: [{ src: `${origin}/pwa-192x192.png`, sizes: '192x192', type: 'image/png' }],
+        icons: [{ src: PROTALK_LOGO_URL, sizes: '766x753', type: 'image/png' }],
       },
       {
         name: 'Диаграмма Ганта',
         short_name: 'Гант',
         url: '/cabinet/revisor/gantt',
-        icons: [{ src: `${origin}/pwa-192x192.png`, sizes: '192x192', type: 'image/png' }],
+        icons: [{ src: PROTALK_LOGO_URL, sizes: '766x753', type: 'image/png' }],
       },
       {
         name: 'Сдать рапорт',
         short_name: 'Рапорт',
         url: '/cabinet/raport',
-        icons: [{ src: `${origin}/pwa-192x192.png`, sizes: '192x192', type: 'image/png' }],
+        icons: [{ src: PROTALK_LOGO_URL, sizes: '766x753', type: 'image/png' }],
       },
     ],
   };
@@ -211,13 +201,12 @@ export function handleSiteManifest(req: Request, res: Response): void {
   res.send(JSON.stringify(manifest, null, 2));
 }
 
-export function handleYandexTableau(req: Request, res: Response): void {
-  const origin = resolveSiteOrigin(req);
+export function handleYandexTableau(_req: Request, res: Response): void {
   const tableau = {
     version: '1.0',
     api_version: 3,
     layout: {
-      logo: `${origin}/yandex-tableau-logo.png`,
+      logo: PROTALK_LOGO_URL,
       color: '#140A01',
       show_title: true,
     },
@@ -232,10 +221,10 @@ export function handleBrowserConfigXml(_req: Request, res: Response): void {
 <browserconfig>
   <msapplication>
     <tile>
-      <square70x70logo src="/mstile-70x70.png"/>
-      <square150x150logo src="/mstile-150x150.png"/>
-      <wide310x150logo src="/mstile-310x150.png"/>
-      <square310x310logo src="/mstile-310x310.png"/>
+      <square70x70logo src="${PROTALK_LOGO_URL}"/>
+      <square150x150logo src="${PROTALK_LOGO_URL}"/>
+      <wide310x150logo src="${PROTALK_SOCIAL_BANNER_URL}"/>
+      <square310x310logo src="${PROTALK_LOGO_URL}"/>
       <TileColor>#140A01</TileColor>
     </tile>
   </msapplication>
@@ -278,8 +267,8 @@ export async function handleRssXml(
           ? rawImg.startsWith('http')
             ? rawImg
             : `${origin}${rawImg.startsWith('/') ? '' : '/'}${rawImg}`
-          : `${origin}/og-banner.png`;
-      const mimeType = imgUrl.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
+          : PROTALK_SOCIAL_BANNER_URL;
+      const mimeType = imgUrl.toLowerCase().endsWith('.png') ? 'image/png' : imgUrl.toLowerCase().endsWith('.webp') ? 'image/webp' : 'image/jpeg';
       items.push(`    <item>
       <title>${escapeXmlAsset(p.title || 'Статья ИИ Ревизор')}</title>
       <link>${escapeXmlAsset(url)}</link>
@@ -301,8 +290,8 @@ export async function handleRssXml(
           ? cleanAcademyImg.startsWith('http')
             ? cleanAcademyImg
             : `${origin}${cleanAcademyImg.startsWith('/') ? '' : '/'}${cleanAcademyImg}`
-          : `${origin}/og-banner.png`;
-      const mimeType = imgUrl.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
+          : PROTALK_SOCIAL_BANNER_URL;
+      const mimeType = imgUrl.toLowerCase().endsWith('.png') ? 'image/png' : imgUrl.toLowerCase().endsWith('.webp') ? 'image/webp' : 'image/jpeg';
       items.push(`    <item>
       <title>${escapeXmlAsset(a.title || 'Инструкция Академии')}</title>
       <link>${escapeXmlAsset(url)}</link>
@@ -322,7 +311,7 @@ export async function handleRssXml(
       <pubDate>${new Date().toUTCString()}</pubDate>
       <category>Платформа</category>
       <description>Голосовые сменные отчеты, расчет мотивации и KPI, аудит задач и push-уведомления в Telegram и PWA.</description>
-      <enclosure url="${escapeXmlAsset(`${origin}/og-banner.png`)}" type="image/png" length="0"/>
+      <enclosure url="${escapeXmlAsset(PROTALK_SOCIAL_BANNER_URL)}" type="image/jpeg" length="0"/>
     </item>`);
     }
 
@@ -336,7 +325,7 @@ export async function handleRssXml(
     <language>ru</language>
     <lastBuildDate>${new Date().toUTCString()}</lastBuildDate>
     <image>
-      <url>${escapeXmlAsset(`${origin}/favicon-192.png`)}</url>
+      <url>${escapeXmlAsset(PROTALK_LOGO_URL)}</url>
       <title>ИИ Ревизор &amp; ИИ Рапорт</title>
       <link>${escapeXmlAsset(`${origin}/`)}</link>
     </image>

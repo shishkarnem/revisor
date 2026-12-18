@@ -12,6 +12,7 @@ import {
   MotivationCalculationResult
 } from './calculatorEngine';
 import { ensureMotivationSchema } from './schema';
+import { claimHourlyDedupSlot, insertInAppNotificationOnce } from '../../../src/server/dedup/notificationGuard';
 
 function formatRub(val: number): string {
   return new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(Math.round(val * 100) / 100) + ' ₽';
@@ -173,6 +174,15 @@ export async function processReportMotivationAndNotify(
       return result;
     }
 
+    const motHourlyClaim = await claimHourlyDedupSlot(db, `mot_notify:${accrualId}:${empId}`, {
+      kind: 'motivation_accrual',
+      target: empId,
+      ttlSeconds: 3600,
+    });
+    if (!motHourlyClaim.allowed) {
+      return result;
+    }
+
     // 1. Personal in-app notification for the employee
     const kpiSummaryLine =
       result.kpiBreakdown.length > 0
@@ -195,18 +205,17 @@ export async function processReportMotivationAndNotify(
       .filter(Boolean)
       .join(' ');
 
-    try {
-      const notifId = generateId('notif_mot');
-      await db.run(
-        `
-        INSERT INTO notifications (id, user_id, userId, title, message, type, isRead, timestamp, actionUrl, reportId)
-        VALUES (?, ?, ?, ?, ?, 'MOTIVATION_ACCRUAL', 0, CURRENT_TIMESTAMP, '/cabinet/raport/motivation/history', ?)
-        `,
-        [notifId, empId, empId, notifTitle, notifMessage, reportPayload.id]
-      );
-    } catch (nErr) {
-      console.warn('Could not save motivation notification:', nErr);
-    }
+    await insertInAppNotificationOnce(db, {
+      id: generateId('notif_mot'),
+      userId: empId,
+      title: notifTitle,
+      message: notifMessage,
+      type: 'MOTIVATION_ACCRUAL',
+      actionUrl: '/cabinet/raport/motivation/history',
+      reportId: reportPayload.id,
+      dedupKey: `inapp_mot:${accrualId}:${empId}`,
+      ttlSeconds: 3600,
+    });
 
     // 1b. Dispatch Web Push for mobile/PWA users (respects user_notification_settings)
     sendWebPushToUser(db, empId, {
@@ -214,7 +223,9 @@ export async function processReportMotivationAndNotify(
       body: notifMessage,
       url: '/cabinet/raport/motivation/history',
       tag: `motivation_${accrualId}`,
-      category: 'motivation'
+      category: 'motivation',
+      dedupKey: `push_mot:${accrualId}:${empId}`,
+      dedupTtlSeconds: 3600,
     }).catch(() => {});
 
     // 2. Direct Telegram Rich Message (Bot API 10.3) with inline action buttons
@@ -263,7 +274,9 @@ export async function processReportMotivationAndNotify(
           chatId: targetTelegramId,
           blocks: richPayload.blocks,
           markdown: richPayload.fallbackMarkdown,
-          buttons: richPayload.buttonsString
+          buttons: richPayload.buttonsString,
+          dedupKey: `tg_mot:${accrualId}`,
+          dedupTtlSeconds: 3600,
         });
       } catch (tgErr) {
         console.warn('Could not dispatch motivation Telegram Rich DM:', tgErr);

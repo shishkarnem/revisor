@@ -155,13 +155,21 @@ export function sanitizeFooterUrl(raw: unknown): string {
   }
 }
 
-let schemaInitPromise: Promise<void> | null = null;
+let schemaReady = false;
+let schemaInitPromise: Promise<boolean> | null = null;
 
-export async function ensureFooterEcosystemSchema(db: any): Promise<void> {
+export async function ensureFooterEcosystemSchema(db: any): Promise<boolean> {
+  if (schemaReady) {
+    return true;
+  }
   if (schemaInitPromise) {
     return schemaInitPromise;
   }
   schemaInitPromise = (async () => {
+    if (typeof db?.ping === 'function' && !(await db.ping(2500))) {
+      schemaInitPromise = null;
+      return false;
+    }
     await db.run(
       `CREATE TABLE IF NOT EXISTS system_settings (
         key TEXT PRIMARY KEY,
@@ -227,6 +235,8 @@ export async function ensureFooterEcosystemSchema(db: any): Promise<void> {
         [JSON.stringify(DEFAULT_FOOTER_LAYOUT)]
       );
     }
+    schemaReady = true;
+    return true;
   })().catch((err) => {
     schemaInitPromise = null;
     throw err;
@@ -236,7 +246,10 @@ export async function ensureFooterEcosystemSchema(db: any): Promise<void> {
 }
 
 export async function getFooterLayoutConfig(db: any): Promise<FooterLayoutConfig> {
-  await ensureFooterEcosystemSchema(db);
+  const ready = await ensureFooterEcosystemSchema(db);
+  if (!ready) {
+    return { ...DEFAULT_FOOTER_LAYOUT };
+  }
   const row = await db
     .get(`SELECT value FROM system_settings WHERE key = 'footer_ecosystem_layout'`)
     .catch(() => null);
@@ -265,7 +278,14 @@ export async function getFooterProducts(
   db: any,
   options?: { includeInactive?: boolean }
 ): Promise<FooterProductItem[]> {
-  await ensureFooterEcosystemSchema(db);
+  const ready = await ensureFooterEcosystemSchema(db);
+  if (!ready) {
+    return DEFAULT_FOOTER_PRODUCTS.map((item) => ({
+      ...item,
+      is_active: 1,
+      open_in_new_tab: 1,
+    }));
+  }
   const whereClause = options?.includeInactive ? '' : 'WHERE COALESCE(is_active, 1) = 1';
   const rows = await db.all(
     `SELECT id, title, url, sort_order, is_active, open_in_new_tab, created_at, updated_at
@@ -273,7 +293,14 @@ export async function getFooterProducts(
      ${whereClause}
      ORDER BY COALESCE(sort_order, 0) ASC, created_at ASC`
   );
-  return (rows || []).map((r: any, idx: number) => ({
+  if (!rows || rows.length === 0) {
+    return DEFAULT_FOOTER_PRODUCTS.map((item) => ({
+      ...item,
+      is_active: 1,
+      open_in_new_tab: 1,
+    }));
+  }
+  return rows.map((r: any, idx: number) => ({
     id: String(r.id),
     title: String(r.title || ''),
     url: String(r.url || ''),

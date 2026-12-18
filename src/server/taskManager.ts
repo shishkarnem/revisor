@@ -12,6 +12,7 @@ import {
 } from './telegram';
 import { callProTalkAi } from '../../server/protalk';
 import { sendWebPushToUser } from '../../server/routes/push/service';
+import { buildDedupHash, insertInAppNotificationOnce } from './dedup/notificationGuard';
 
 export interface RescheduleResult {
   modifiedTaskIds: string[];
@@ -1051,7 +1052,20 @@ export async function dispatchTaskTelegramNotification(options: {
       fullRichText = briefRichText;
     }
 
-    // 4. Dispatch to each target recipient according to rules
+    // 4. Dispatch to each target recipient according to rules (enforcing 1-hour deduplication per task/event/recipient)
+    const isProactiveTaskEvent = [
+      'task_reminder',
+      'task_overdue',
+      'task_checkin_nudge',
+      'task_upstream_risk',
+      'task_escalation',
+      'task_rescheduled'
+    ].includes(eventType);
+    const eventSig = isProactiveTaskEvent
+      ? 'proactive'
+      : buildDedupHash(`${task.status || ''}|${score}|${task.submitted_at || ''}|${extra.managerComment || ''}|${extra.newDeadline || ''}`);
+    const baseDedupPrefix = `task_evt:${task.id}:${eventType}:${eventSig}`;
+
     for (const target of ruleTargets) {
       // 1. In-App Notification if enabled in rule
       if (target.notifyInApp && target.targetUserId) {
@@ -1091,25 +1105,24 @@ export async function dispatchTaskTelegramNotification(options: {
           }
 
           const taskUrl = `/cabinet/revisor/task/${encodeURIComponent(task.id)}${eventType === 'task_checkin_nudge' ? '?action=help' : ''}`;
-          await db.run(`
-            INSERT INTO notifications (id, user_id, "userId", title, message, type, is_read, "isRead", timestamp, actionUrl, created_at)
-            VALUES (?, ?, ?, ?, ?, 'task_result', 0, 0, ?, ?, ?)
-          `, [
-            'notif_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-            target.targetUserId,
-            target.targetUserId,
-            notifTitle,
-            notifMsg,
-            new Date().toISOString(),
-            taskUrl,
-            new Date().toISOString()
-          ]);
+          await insertInAppNotificationOnce(db, {
+            id: 'notif_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+            userId: String(target.targetUserId),
+            title: notifTitle,
+            message: notifMsg,
+            type: 'task_result',
+            actionUrl: taskUrl,
+            dedupKey: `${baseDedupPrefix}:inapp:${target.targetUserId}`,
+            ttlSeconds: 3600,
+          });
           sendWebPushToUser(db, String(target.targetUserId), {
             title: notifTitle,
             body: notifMsg,
             url: taskUrl,
             tag: `task_${task.id}_${eventType}`,
-            category: 'tasks'
+            category: 'tasks',
+            dedupKey: `${baseDedupPrefix}:push:${target.targetUserId}`,
+            dedupTtlSeconds: 3600,
           }).catch(() => {});
         } catch (inAppErr: any) {
           console.warn('[Task In-App Notification Error]:', inAppErr.message);
@@ -1163,7 +1176,9 @@ export async function dispatchTaskTelegramNotification(options: {
             markdown: richPayload.fallbackMarkdown,
             buttons: richPayload.buttonsString,
             botToken,
-            timeoutMs: 15000
+            timeoutMs: 15000,
+            dedupKey: `${baseDedupPrefix}:tg:${isBrief ? 'b' : 'f'}`,
+            dedupTtlSeconds: 3600,
           });
 
           if (!sendRes.ok && !isTelegramClientError(sendRes.error)) {

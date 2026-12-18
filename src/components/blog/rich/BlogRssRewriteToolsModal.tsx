@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { Save, RefreshCw, X, Wand2 } from 'lucide-react';
 
 interface RewriteStats {
@@ -30,6 +30,7 @@ export const BlogRssRewriteToolsModal: React.FC<BlogRssRewriteToolsModalProps> =
   const [batchLimit, setBatchLimit] = useState(5);
   const [stats, setStats] = useState<RewriteStats>({ totalRss: 0, rewrittenRss: 0, pendingRss: 0 });
   const [batchResultText, setBatchResultText] = useState<string | null>(null);
+  const batchLockRef = useRef(false);
 
   const loadPromptAndStats = async () => {
     setLoading(true);
@@ -90,7 +91,8 @@ export const BlogRssRewriteToolsModal: React.FC<BlogRssRewriteToolsModalProps> =
   };
 
   const handleRunBatchRewrite = async () => {
-    if (runningBatch) return;
+    if (batchLockRef.current || runningBatch) return;
+    batchLockRef.current = true;
     setRunningBatch(true);
     setBatchResultText(null);
     try {
@@ -114,6 +116,7 @@ export const BlogRssRewriteToolsModal: React.FC<BlogRssRewriteToolsModalProps> =
     } catch (err: any) {
       onNotice('Ошибка пакетного рерайта: ' + err.message, 4500);
     } finally {
+      batchLockRef.current = false;
       setRunningBatch(false);
     }
   };

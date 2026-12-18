@@ -1,6 +1,8 @@
 import type { Express, Request, Response } from 'express';
 import { emitDbChange } from '../../../src/server/realtimeEvents';
 import {
+  DEFAULT_FOOTER_LAYOUT,
+  DEFAULT_FOOTER_PRODUCTS,
   createFooterProduct,
   deleteFooterProduct,
   getFooterEcosystemPayload,
@@ -23,10 +25,15 @@ export function registerFooterRoutes(app: Express, getDb: () => Promise<any>) {
       const db = await getDb();
       const payload = await getFooterEcosystemPayload(db, { includeInactive: false });
       return res.json({ success: true, ...payload });
-    } catch (error: any) {
-      return res.status(500).json({
-        success: false,
-        error: error?.message || 'Не удалось загрузить продукты экосистемы',
+    } catch {
+      return res.json({
+        success: true,
+        products: DEFAULT_FOOTER_PRODUCTS.map((item) => ({
+          ...item,
+          is_active: 1,
+          open_in_new_tab: 1,
+        })),
+        layout: { ...DEFAULT_FOOTER_LAYOUT },
       });
     }
   });

@@ -13,7 +13,6 @@ Allow: /favicon.ico
 Allow: /site.webmanifest
 Allow: /yandex-tableau.json
 Allow: /browserconfig.xml
-Allow: /og-banner.png
 Disallow: /cabinet/
 Disallow: /system-admin/
 Disallow: /api/

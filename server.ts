@@ -23,6 +23,7 @@ import { registerCommsRoutes } from "./src/server/comms/routes";
 import { attachCommsWebSocketServer } from "./src/server/comms/wsHub";
 import { ensureSavRssBlogSchema, DEFAULT_BLOG_FALLBACK_IMAGE, isVideoAssetUrl, replaceSavDefaultImage } from "./src/server/blog/rssSchema";
 import { syncSavRssFeed, getLastSavRssSyncResult, normalizeBlogPostsMediaSchema } from "./src/server/blog/savRssSync";
+import { insertInAppNotificationOnce, claimHourlyDedupSlot, buildDedupHash } from "./src/server/dedup/notificationGuard";
 import { migrateFilestoreUrlsInDatabase, normalizeProTalkFileUrl } from "./src/server/blog/filestoreMigration";
 import { extractBlogHashtags, mergeTagsWithHashtags, normalizeBlogHashtagQuery } from "./src/utils/blog/hashtags";
 import {
@@ -95,14 +96,17 @@ import {
 } from "./src/server/taskManager";
 export { callProTalkAi };
 
-// Helper to notify Director and Admin via Telegram in real-time
+// Helper to notify Director and Admin via Telegram in real-time (1h deduplication per message)
 async function notifyDirectorAndAdmin(messageText: string) {
   const recipients = ['1048275916', '169262990'];
+  const adminDedupKey = `admin_alert:${buildDedupHash(messageText)}`;
   for (const chatId of recipients) {
     try {
       await sendTelegramApiMessage({
         chatId,
-        text: messageText
+        text: messageText,
+        dedupKey: adminDedupKey,
+        dedupTtlSeconds: 3600,
       });
     } catch (e) {
       // ignore individual dispatch errors
@@ -153,11 +157,11 @@ async function ensureCabinetStatesTable(db: PgDbAdapter) {
 
 app.set("trust proxy", 1);
 
-// Allow camera, microphone, speakers, autoplay, screen capture, and geolocation
+// Allow camera, microphone, autoplay, screen capture, and geolocation
 app.use((req, res, next) => {
   res.setHeader(
     "Permissions-Policy",
-    "camera=*, microphone=*, geolocation=*, autoplay=*, speaker-selection=*, display-capture=*, screen-wake-lock=*"
+    "camera=*, microphone=*, geolocation=*, autoplay=*, display-capture=*, screen-wake-lock=*"
   );
   next();
 });
@@ -176,9 +180,19 @@ import {
   handleYandexTableau,
   handleBrowserConfigXml,
   handleRssXml,
-  handleLlmsFullTxt
+  handleLlmsFullTxt,
+  handleMediaRedirect,
+  PROTALK_LOGO_URL,
+  PROTALK_SOCIAL_BANNER_URL
 } from "./src/server/seo/assets";
 import { emitDbChange } from "./src/server/realtimeEvents";
+import { getDbEnvironmentInfo } from "./src/db/initDb";
+import { installDdlTrackingHook } from "./src/server/dbMirror/schemaMirror";
+import { bootstrapCoreTablesForMirror, ensureMirrorMetaTables } from "./src/server/dbMirror/coreBootstrap";
+import { installOutboxCaptureTriggers, runMirrorSyncCycle } from "./src/server/dbMirror/dataMirror";
+import { registerDbMirrorRoutes } from "./server/routes/mirror/routes";
+
+installDdlTrackingHook();
 
 app.get("/robots.txt", handleRobotsTxt);
 app.get("/sitemap.xml", (req, res) => handleSitemapXml(req, res, getDb));
@@ -188,8 +202,30 @@ app.get("/llms-full.txt", (req, res) => handleLlmsFullTxt(req, res, getDb));
 app.get("/favicon.ico", handleFaviconIco);
 app.get("/icon.svg", handleIconSvg);
 app.get("/favicon-48.png", handleSquarePng(48));
+app.get("/favicon-120.png", handleMediaRedirect(PROTALK_LOGO_URL));
 app.get("/favicon-180.png", handleSquarePng(180));
 app.get("/apple-touch-icon.png", handleSquarePng(180));
+app.get(
+  [
+    "/apple-touch-icon-120x120.png",
+    "/apple-touch-icon-152x152.png",
+    "/apple-touch-icon-167x167.png",
+    "/pwa-192x192.png",
+    "/pwa-512x512.png",
+    "/pwa-maskable-192x192.png",
+    "/pwa-maskable-512x512.png",
+    "/mstile-70x70.png",
+    "/mstile-144x144.png",
+    "/mstile-150x150.png",
+    "/mstile-310x310.png",
+    "/yandex-tableau-logo.png"
+  ],
+  handleMediaRedirect(PROTALK_LOGO_URL)
+);
+app.get(
+  ["/pwa-screenshot-wide.png", "/pwa-screenshot-mobile.png", "/og-banner.png", "/mstile-310x150.png"],
+  handleMediaRedirect(PROTALK_SOCIAL_BANNER_URL)
+);
 app.get("/favicon-192.png", handleSquarePng(192));
 app.get("/favicon-512.png", handleSquarePng(512));
 app.get("/pwa-maskable-512.png", handleSquarePng(512, true));
@@ -209,41 +245,102 @@ if (!fs.existsSync(publicUploadsDir)) {
   }
 }
 app.use("/uploads", express.static(publicUploadsDir));
-app.use(express.static(path.join(process.cwd(), "public")));
+app.use(
+  express.static(path.join(process.cwd(), "public"), {
+    setHeaders: (res, filePath) => {
+      if (
+        filePath.endsWith(".html") ||
+        filePath.endsWith("sw.js") ||
+        filePath.endsWith("sw-push.js") ||
+        filePath.endsWith(".webmanifest") ||
+        filePath.endsWith(".xml") ||
+        filePath.endsWith(".txt") ||
+        filePath.endsWith(".json")
+      ) {
+        res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+        res.setHeader("Pragma", "no-cache");
+        res.setHeader("Expires", "0");
+      }
+    },
+  })
+);
 
 // Initialize PostgreSQL & Cron
+let startupMigrationsDone = false;
+async function runStartupMigrations(db: any, isRetry = false) {
+  if (startupMigrationsDone) return;
+  const reachable = await db.ping(3500);
+  if (!reachable) {
+    if (!isRetry) {
+      console.log("ℹ️ Startup DDL migrations deferred (PostgreSQL proxy unreachable at boot).");
+      setTimeout(() => {
+        runStartupMigrations(db, true).catch(() => {});
+      }, 60000);
+    }
+    return;
+  }
+
+  startupMigrationsDone = true;
+  const runSafe = async (label: string, fn: () => Promise<any>) => {
+    try {
+      await fn();
+    } catch (e: any) {
+      console.warn(`⚠️ Startup migration [${label}] skipped:`, e?.message || e);
+    }
+  };
+  await runSafe('mirrorBootstrap', async () => {
+    await ensureMirrorMetaTables(db);
+    if (db.targetRole === 'mirror') {
+      await bootstrapCoreTablesForMirror(db);
+    }
+  });
+  await runSafe('revisorSchema', () => ensureRevisorSchema(db));
+  await runSafe('coreMigrations', () => ensureCoreMigrations(db));
+  await runSafe('motivationSchema', () => ensureMotivationSchema(db));
+  await runSafe('pushSchema', () => ensurePushSchema(db));
+  await runSafe('commsSchema', () => ensureCommsSchema(db));
+  await runSafe('savRssBlogSchema', () => ensureSavRssBlogSchema(db));
+  await runSafe('blogRssRewritePrompt', () => ensureBlogRssRewritePrompt(db));
+  await runSafe('blogPostsMediaSchema', () => normalizeBlogPostsMediaSchema(db));
+  await runSafe('filestoreMigration', () => migrateFilestoreUrlsInDatabase(db));
+  await runSafe('footerEcosystemSchema', () => ensureFooterEcosystemSchema(db));
+  await runSafe('robokassaSchema', () => initRobokassaDatabase());
+  await runSafe('mirrorOutboxTriggers', () => installOutboxCaptureTriggers(db, { onlyMissing: true }));
+  if (db.targetRole === 'primary') {
+    runMirrorSyncCycle({ reason: 'startup' }).catch(() => {});
+  }
+  migrateExistingTelegramAvatars(db).catch((err) => console.warn("Telegram avatar migration warning:", err));
+}
+
 getDb().then(async (db) => {
   console.log("✅ PostgreSQL ProTalk Database initialized successfully.");
-  await ensureRevisorSchema(db);
-  await ensureCoreMigrations(db);
-  await ensureMotivationSchema(db);
-  await ensurePushSchema(db);
-  await ensureCommsSchema(db);
-  await ensureSavRssBlogSchema(db);
-  await ensureBlogRssRewritePrompt(db);
-  await normalizeBlogPostsMediaSchema(db);
-  await migrateFilestoreUrlsInDatabase(db);
-  await ensureFooterEcosystemSchema(db);
-  migrateExistingTelegramAvatars(db).catch((err) => console.warn("Telegram avatar migration warning:", err));
+  runStartupMigrations(db).catch((err) => {
+    console.warn("⚠️ Startup migrations warning:", err?.message || err);
+  });
   startCronScheduler();
 }).catch(err => {
   console.error("❌ PostgreSQL ProTalk Database initialization failed:", err);
+  startCronScheduler();
 });
 
 // API: Check health
 app.get("/api/health", async (req, res) => {
   const isProdMode = detectProductionMode();
+  const dbEnv = getDbEnvironmentInfo();
 
   if (req.query.db === "1") {
     try {
       const db = await getDb();
-      await db.get("SELECT 1 as ok");
-      return res.json({ status: "ok", db: "connected", mode: isProdMode ? "production" : "development", port: PORT, time: new Date().toISOString() });
+      const row = await db.get("SELECT 1 as ok");
+      if (!row || Number(row.ok) !== 1) {
+        return res.status(503).json({ status: "error", db: "disconnected", dbTarget: dbEnv.activeTarget, dbDatabase: dbEnv.activeDatabase, error: "PostgreSQL proxy query returned no result", mode: isProdMode ? "production" : "development", port: PORT, time: new Date().toISOString() });
+      }
+      return res.json({ status: "ok", db: "connected", dbTarget: dbEnv.activeTarget, dbDatabase: dbEnv.activeDatabase, mode: isProdMode ? "production" : "development", port: PORT, time: new Date().toISOString() });
     } catch (err: any) {
-      return res.status(500).json({ status: "error", db: "disconnected", error: err?.message || String(err), time: new Date().toISOString() });
+      return res.status(500).json({ status: "error", db: "disconnected", dbTarget: dbEnv.activeTarget, dbDatabase: dbEnv.activeDatabase, error: err?.message || String(err), time: new Date().toISOString() });
     }
   }
-  res.json({ status: "ok", mode: isProdMode ? "production" : "development", port: PORT, time: new Date().toISOString() });
+  res.json({ status: "ok", dbTarget: dbEnv.activeTarget, dbDatabase: dbEnv.activeDatabase, mode: isProdMode ? "production" : "development", port: PORT, time: new Date().toISOString() });
 });
 
 import schedulesRouter from "./server/routes/schedules";
@@ -270,6 +367,7 @@ registerRevisorProactiveRoutes(app, getDb);
 registerCommsRoutes(app, getDb);
 registerInvitationRoutes(app, getDb);
 registerFooterRoutes(app, getDb);
+registerDbMirrorRoutes(app);
 
 import { robokassaRouter } from "./src/server/robokassa/robokassaRoutes";
 import { initRobokassaDatabase } from "./src/server/robokassa/robokassaConfig";
@@ -292,8 +390,8 @@ app.get("/api/tariffs", async (req, res) => {
     const db = await getDb();
     let rows = await db.all("SELECT * FROM tariff_pricing ORDER BY price_per_unit DESC");
     
-    // Fallback if table empty or missing extra limit items
-    if (!rows || rows.length < 6) {
+    // Fallback only if DB is actually reachable and table is empty/missing extra limit items
+    if ((!rows || rows.length < 6) && (await db.ping(2500))) {
       await db.exec(`
         INSERT OR REPLACE INTO tariff_pricing (id, product_name, product_key, price_per_unit, unit_name, trial_limit, description, features, updated_at) VALUES
         ('revisor', 'ИИ Ревизор', 'revisor', 690.0, '690 RR за сотрудника в месяц', '10 проектов и 60 задач бесплатно', 'Автоматизация проектного управления, виртуальный инспектор, проверка задач по чек-листам и автопилот. Включены лимиты: 20 проектов и 100 задач на сотрудника в месяц.', '["ИИ Инспектор проектов", "Контроль чек-листов", "Автопостановка задач", "A/B оценка результатов"]', CURRENT_TIMESTAMP),
@@ -306,12 +404,22 @@ app.get("/api/tariffs", async (req, res) => {
       rows = await db.all("SELECT * FROM tariff_pricing ORDER BY price_per_unit DESC");
     }
 
-    const maxUpdateRow = await db.get("SELECT MAX(updated_at) as max_date FROM tariff_pricing");
-    const lastUpdated = maxUpdateRow?.max_date || rows[0]?.updated_at || new Date().toISOString().replace('T', ' ').slice(0, 19);
+    const fallbackTariffs = [
+      { id: 'revisor', product_name: 'ИИ Ревизор', product_key: 'revisor', price_per_unit: 690.0, unit_name: '690 RR за сотрудника в месяц', trial_limit: '10 проектов и 60 задач бесплатно', description: 'Автоматизация проектного управления, виртуальный инспектор, проверка задач по чек-листам и автопилот. Включены лимиты: 20 проектов и 100 задач на сотрудника в месяц.', features: '["ИИ Инспектор проектов", "Контроль чек-листов", "Автопостановка задач", "A/B оценка результатов"]' },
+      { id: 'raport', product_name: 'ИИ Рапорт', product_key: 'raport', price_per_unit: 290.0, unit_name: '290 RR за сотрудника в месяц', trial_limit: '60 отчетов бесплатно', description: 'Автоматизация и аналитика ежедневных и периодических отчетов сотрудников с ИИ-аудитом. Включен базовый лимит: 60 отчетов на сотрудника в месяц.', features: '["Аналитика рапортов", "Оценка качества 0-100", "Telegram бот", "Автоматические напоминания"]' },
+      { id: 'rr_topup', product_name: 'Пополнение баланса RR', product_key: 'rr_topup', price_per_unit: 1.0, unit_name: '1 российский рубль = 1 RR', trial_limit: 'Пакеты от 500 RR', description: 'Пополнение лицевого счета внутренней виртуальной валютой RR. 1 рубль ₽ = 1 RR. Покупаем RR для оплаты тарифов и доп. лимитов.', features: '["Мгновенное зачисление", "Без ограничений по времени", "Автосписание за запросы", "Закрывающие документы"]' },
+      { id: 'revisor_extra_project', product_name: 'ИИ Ревизор: Доп. Проект', product_key: 'revisor_extra_project', price_per_unit: 10.0, unit_name: '+10 RR за проект', trial_limit: 'Доп. Проекты (+10 RR/шт)', description: 'Пополнение количества лимитов проектов (+10 RR за проект к текущим лимитам).', features: '["Дополнительные проекты", "Мгновенное расширение"]' },
+      { id: 'revisor_extra_task', product_name: 'ИИ Ревизор: Доп. Задача', product_key: 'revisor_extra_task', price_per_unit: 5.0, unit_name: '+5 RR за задачу', trial_limit: 'Доп. Задачи (+5 RR/шт)', description: 'Пополнение количества лимитов задач (+5 RR за задачу к текущим лимитам).', features: '["Дополнительные задачи", "Контроль выполнения"]' },
+      { id: 'raport_extra_report', product_name: 'ИИ Рапорт: Доп. Отчет', product_key: 'raport_extra_report', price_per_unit: 5.0, unit_name: '+5 RR за отчет', trial_limit: 'Доп. Отчеты (+5 RR/шт)', description: 'Пополнение количества лимитов отчетов (+5 RR за отчет к текущим лимитам).', features: '["Дополнительные отчеты", "Расширенная аналитика"]' }
+    ];
+
+    const effectiveRows = rows && rows.length > 0 ? rows : fallbackTariffs;
+    const maxUpdateRow = rows && rows.length > 0 ? await db.get("SELECT MAX(updated_at) as max_date FROM tariff_pricing") : null;
+    const lastUpdated = maxUpdateRow?.max_date || effectiveRows[0]?.updated_at || new Date().toISOString().replace('T', ' ').slice(0, 19);
 
     res.json({ 
       success: true, 
-      tariffs: rows,
+      tariffs: effectiveRows,
       lastUpdated: lastUpdated
     });
   } catch (error: any) {
@@ -3060,30 +3168,31 @@ app.post("/api/tasks/:id/submit", async (req, res) => {
         }
       }).catch(e => console.warn('Background TG notification warning:', e.message));
 
-      // Also create in-app notification
+      // Also create in-app notification (1h dedup)
       try {
-        const targetUid = task.executorId || userId;
-        const notifTitle = isAccepted ? '✅ Задача принята ИИ Ревизором' : '⚠️ Задача требует доработки';
-        const notifBody = `Оценка: ${clientScore}/100. ${clientVerdict}`;
-        const notifUrl = `/cabinet/revisor/task/${task.id}`;
-        await db.run(`
-          INSERT INTO notifications (id, userId, title, message, type, isRead, timestamp, actionUrl)
-          VALUES (?, ?, ?, ?, ?, 0, CURRENT_TIMESTAMP, ?)
-        `, [
-          'notif_' + Date.now(),
-          targetUid,
-          notifTitle,
-          notifBody,
-          'task_result',
-          notifUrl
-        ]);
+        const targetUid = String(task.executorId || userId || '').trim();
         if (targetUid) {
-          sendWebPushToUser(db, String(targetUid), {
+          const notifTitle = isAccepted ? '✅ Задача принята ИИ Ревизором' : '⚠️ Задача требует доработки';
+          const notifBody = `Оценка: ${clientScore}/100. ${clientVerdict}`;
+          const notifUrl = `/cabinet/revisor/task/${task.id}`;
+          await insertInAppNotificationOnce(db, {
+            id: 'notif_' + Date.now(),
+            userId: targetUid,
+            title: notifTitle,
+            message: notifBody,
+            type: 'task_result',
+            actionUrl: notifUrl,
+            dedupKey: `task_submit_res:${task.id}:${targetUid}:${clientScore}`,
+            ttlSeconds: 3600,
+          });
+          sendWebPushToUser(db, targetUid, {
             title: notifTitle,
             body: notifBody,
             url: notifUrl,
             tag: `task_ai_${task.id}`,
-            category: 'tasks'
+            category: 'tasks',
+            dedupKey: `push_task_submit_res:${task.id}:${targetUid}:${clientScore}`,
+            dedupTtlSeconds: 3600,
           }).catch(() => {});
         }
       } catch (notifErr: any) {
@@ -3172,30 +3281,31 @@ app.post("/api/tasks/:id/submit", async (req, res) => {
         }
       }).catch(e => console.warn('Background TG notification warning:', e.message));
 
-      // Also create in-app notification
+      // Also create in-app notification (1h dedup)
       try {
-        const targetUid = task.executorId || userId;
-        const notifTitle = isAccepted ? '✅ Задача принята ИИ Ревизором' : '⚠️ Задача требует доработки';
-        const notifBody = `Оценка: ${aiResult.qualityScore}/100. ${aiResult.aiRecommendations}`;
-        const notifUrl = `/cabinet/revisor/task/${task.id}`;
-        await db.run(`
-          INSERT INTO notifications (id, userId, title, message, type, isRead, timestamp, actionUrl)
-          VALUES (?, ?, ?, ?, ?, 0, CURRENT_TIMESTAMP, ?)
-        `, [
-          'notif_' + Date.now(),
-          targetUid,
-          notifTitle,
-          notifBody,
-          'task_result',
-          notifUrl
-        ]);
+        const targetUid = String(task.executorId || userId || '').trim();
         if (targetUid) {
-          sendWebPushToUser(db, String(targetUid), {
+          const notifTitle = isAccepted ? '✅ Задача принята ИИ Ревизором' : '⚠️ Задача требует доработки';
+          const notifBody = `Оценка: ${aiResult.qualityScore}/100. ${aiResult.aiRecommendations}`;
+          const notifUrl = `/cabinet/revisor/task/${task.id}`;
+          await insertInAppNotificationOnce(db, {
+            id: 'notif_' + Date.now(),
+            userId: targetUid,
+            title: notifTitle,
+            message: notifBody,
+            type: 'task_result',
+            actionUrl: notifUrl,
+            dedupKey: `task_submit_res:${task.id}:${targetUid}:${aiResult.qualityScore}`,
+            ttlSeconds: 3600,
+          });
+          sendWebPushToUser(db, targetUid, {
             title: notifTitle,
             body: notifBody,
             url: notifUrl,
             tag: `task_ai_${task.id}`,
-            category: 'tasks'
+            category: 'tasks',
+            dedupKey: `push_task_submit_res:${task.id}:${targetUid}:${aiResult.qualityScore}`,
+            dedupTtlSeconds: 3600,
           }).catch(() => {});
         }
       } catch (notifErr: any) {
@@ -4966,33 +5076,31 @@ async function sendReportTelegramNotifications(reportId: string, payload: any, d
               targetRevUserId = dirUser?.id || (isFlagshipCompany ? (defaultConfigRow?.adminUserId || '91827364501') : null);
             }
 
-            // In-app notification for supervisor
+            // In-app notification for supervisor (deduped across routing rules & report submission within 1 hour)
             if (targetRevUserId && (rule.notify_inapp !== 0 || hasReviewInappCheck)) {
               const notifId = 'notif-req-' + reportId + '-' + Math.floor(Math.random() * 10000);
-              const notifIso = new Date().toISOString();
               const revTitle = `Требуется проверка отчета: ${tplTitle}`;
               const revMsg = `Сотрудник ${empName} сдал отчет «${tplTitle}». Требуется ваша проверка и оценка.`;
               const revUrl = `/cabinet/raport/review/${reportId}`;
-              await db.run(`
-                INSERT INTO notifications (id, user_id, "userId", title, message, type, is_read, "isRead", timestamp, created_at, actionUrl, reportId)
-                VALUES (?, ?, ?, ?, ?, 'REPORT_NEED_REVIEW', 0, 0, ?, ?, ?, ?)
-              `, [
-                notifId,
-                targetRevUserId,
-                targetRevUserId,
-                revTitle,
-                revMsg,
-                notifIso,
-                notifIso,
-                revUrl,
-                reportId
-              ]).catch(() => {});
+              await insertInAppNotificationOnce(db, {
+                id: notifId,
+                userId: String(targetRevUserId),
+                title: revTitle,
+                message: revMsg,
+                type: 'REPORT_NEED_REVIEW',
+                actionUrl: revUrl,
+                reportId,
+                dedupKey: `rep_need_review:${reportId}:${targetRevUserId}`,
+                ttlSeconds: 3600,
+              });
               sendWebPushToUser(db, String(targetRevUserId), {
                 title: revTitle,
                 body: revMsg,
                 url: revUrl,
                 tag: `rep_review_${reportId}`,
-                category: 'reports'
+                category: 'reports',
+                dedupKey: `rep_need_review_push:${reportId}:${targetRevUserId}`,
+                dedupTtlSeconds: 3600,
               }).catch(() => {});
             }
 
@@ -5428,11 +5536,11 @@ async function sendReportTelegramNotifications(reportId: string, payload: any, d
                          (strChatId === '169262990' && template?.checker_type !== 'ai');
       const formatKey = isBrief ? 'brief' : 'full';
       const purposeKey = isReviewer ? 'review_request' : `submit_${dest.type || 'direct'}`;
-      const destKey = `${strChatId}_${dest.ruleId || ''}_${purposeKey}_${formatKey}`;
-      if (!payload.skipDeduplication && uniqueChatIds.has(destKey)) {
+      const chatPurposeKey = `${strChatId}_${purposeKey}_${formatKey}`;
+      if (!payload.skipDeduplication && uniqueChatIds.has(chatPurposeKey)) {
         continue;
       }
-      uniqueChatIds.add(destKey);
+      uniqueChatIds.add(chatPurposeKey);
 
       const rawOrigin = payload?.origin || payload?.clientOrigin;
       const effectiveOrigin = (rawOrigin && !rawOrigin.includes('localhost') && !rawOrigin.includes('127.0.0.1') && /^https?:\/\//i.test(rawOrigin))
@@ -5499,7 +5607,10 @@ async function sendReportTelegramNotifications(reportId: string, payload: any, d
         markdown: richPayload.fallbackMarkdown,
         buttons: richPayload.buttonsString,
         botToken,
-        timeoutMs: 30000
+        timeoutMs: 30000,
+        dedupKey: payload.skipDeduplication ? undefined : `report_tg:${reportId}:${purposeKey}:${formatKey}`,
+        dedupTtlSeconds: 3600,
+        skipHourlyDedup: Boolean(payload.skipDeduplication),
       }).catch(e => {
         console.warn(`[Telegram Rich] send text to ${strChatId} failed:`, e.message);
         return { ok: false, mode: 'send_message' as const };
@@ -5925,7 +6036,7 @@ app.post("/api/reports", async (req, res) => {
       }, db).catch(console.error);
     }
 
-    // Insert internal notification for manager/director: report needs review (only on newly submitted reports)
+    // Insert internal notification for manager/director: report needs review (only on newly submitted reports, shared 1h dedup with routing rules)
     const isSilentSync = Boolean(req.body.isSync || req.body.skipTelegram || existing);
     if (!isSilentSync) {
       try {
@@ -5934,24 +6045,25 @@ app.post("/api/reports", async (req, res) => {
         const repReviewTitle = 'Требуется проверка отчета';
         const repReviewMsg = `Сотрудник ${employeeName || 'Сотрудник'} сдал отчет «${templateTitle || 'Рапорт'}». Необходима проверка.`;
         const repReviewUrl = `/cabinet/raport/review/${reportId}`;
-        await db.run(`
-          INSERT INTO notifications (id, user_id, userId, title, message, type, isRead, timestamp, actionUrl, reportId)
-          VALUES (?, ?, ?, ?, ?, 'REPORT_NEED_REVIEW', 0, CURRENT_TIMESTAMP, ?, ?)
-        `, [
-          notifId,
-          targetDirId,
-          targetDirId,
-          repReviewTitle,
-          repReviewMsg,
-          repReviewUrl,
-          reportId
-        ]);
+        await insertInAppNotificationOnce(db, {
+          id: notifId,
+          userId: String(targetDirId),
+          title: repReviewTitle,
+          message: repReviewMsg,
+          type: 'REPORT_NEED_REVIEW',
+          actionUrl: repReviewUrl,
+          reportId,
+          dedupKey: `rep_need_review:${reportId}:${targetDirId}`,
+          ttlSeconds: 3600,
+        });
         sendWebPushToUser(db, String(targetDirId), {
           title: repReviewTitle,
           body: repReviewMsg,
           url: repReviewUrl,
           tag: `rep_need_review_${reportId}`,
-          category: 'reports'
+          category: 'reports',
+          dedupKey: `rep_need_review_push:${reportId}:${targetDirId}`,
+          dedupTtlSeconds: 3600,
         }).catch(() => {});
       } catch (notifErr) {
         console.warn("Could not insert review requested notification:", notifErr);
@@ -6060,16 +6172,24 @@ app.post("/api/reports/:id/accept-plan", async (req, res) => {
     const notifMsg = `Сотрудник ${report.employeeName} принял в работу персональные рекомендации и план ИИ по отчету «${report.templateTitle}». Задачи зафиксированы в календаре.`;
 
     try {
-      await db.run(`
-        INSERT INTO notifications (id, userId, title, message, type, isRead, timestamp)
-        VALUES (?, ?, ?, ?, 'PLAN_ACCEPTED', 0, CURRENT_TIMESTAMP)
-      `, [notifId, supervisorId, notifTitle, notifMsg]);
+      await insertInAppNotificationOnce(db, {
+        id: notifId,
+        userId: String(supervisorId),
+        title: notifTitle,
+        message: notifMsg,
+        type: 'PLAN_ACCEPTED',
+        reportId: report.id,
+        dedupKey: `plan_accepted:${report.id}:${supervisorId}`,
+        ttlSeconds: 3600,
+      });
       sendWebPushToUser(db, String(supervisorId), {
         title: notifTitle,
         body: notifMsg,
         url: '/cabinet/raport/calendar',
         tag: `plan-accepted-${report.id}`,
-        category: 'reports'
+        category: 'reports',
+        dedupKey: `push_plan_accepted:${report.id}:${supervisorId}`,
+        dedupTtlSeconds: 3600,
       }).catch(() => {});
     } catch (ne) {
       console.warn("Could not insert plan accepted notification:", ne);
@@ -6575,23 +6695,25 @@ app.all(["/api/reports/:id/review"], async (req, res, next) => {
       const revDoneMsg = `Руководитель ${reviewerName} проверил ваш отчет «${existing.templateTitle}». Оценка: ${finalScore}/100. Реакция: ${managerReaction || '👍 Принято'}.`;
       const revDoneUrl = `/cabinet/raport/verdict/${id}`;
       try {
-        await db.run(`
-          INSERT INTO notifications (id, userId, title, message, type, isRead, timestamp, actionUrl, reportId)
-          VALUES (?, ?, ?, ?, 'REPORT_REVIEW_DONE', 0, CURRENT_TIMESTAMP, ?, ?)
-        `, [
-          notifId, 
-          empId, 
-          revDoneTitle,
-          revDoneMsg,
-          revDoneUrl,
-          id
-        ]);
+        await insertInAppNotificationOnce(db, {
+          id: notifId,
+          userId: String(empId),
+          title: revDoneTitle,
+          message: revDoneMsg,
+          type: 'REPORT_REVIEW_DONE',
+          actionUrl: revDoneUrl,
+          reportId: id,
+          dedupKey: `rep_rev_done:${id}:${empId}:${finalScore}`,
+          ttlSeconds: 3600,
+        });
         sendWebPushToUser(db, String(empId), {
           title: revDoneTitle,
           body: revDoneMsg,
           url: revDoneUrl,
           tag: `rep_done_${id}`,
-          category: 'reports'
+          category: 'reports',
+          dedupKey: `push_rep_rev_done:${id}:${empId}:${finalScore}`,
+          dedupTtlSeconds: 3600,
         }).catch(() => {});
       } catch (ne) {
         console.warn("Could not insert review notification:", ne);
@@ -6634,7 +6756,9 @@ app.all(["/api/reports/:id/review"], async (req, res, next) => {
             blocks: reviewRich.blocks,
             markdown: reviewRich.fallbackMarkdown,
             buttons: reviewRich.buttonsString,
-            botToken
+            botToken,
+            dedupKey: `tg_rep_rev_done:${id}:${finalScore}`,
+            dedupTtlSeconds: 3600,
           }).catch(e => console.warn('[Telegram] dispatch review to employee failed:', e.message));
         }
       } catch (tgErr) {
@@ -6676,22 +6800,25 @@ app.post("/api/reports/:id/accept-edits", async (req, res) => {
       const notifId = 'notif-accept-' + id + '-' + Date.now();
       const accMsg = `Сотрудник ${empName} ознакомился и принял ваши замечания и задачи по отчету «${repTitle}».`;
       const accUrl = `/cabinet/raport/review/${id}`;
-      await db.run(`
-        INSERT INTO notifications (id, userId, title, message, type, isRead, timestamp, actionUrl, reportId)
-        VALUES (?, ?, 'Сотрудник принял правки', ?, 'EDITS_ACCEPTED', 0, CURRENT_TIMESTAMP, ?, ?)
-      `, [
-        notifId,
-        reviewerId,
-        accMsg,
-        accUrl,
-        id
-      ]).catch(() => {});
+      await insertInAppNotificationOnce(db, {
+        id: notifId,
+        userId: String(reviewerId),
+        title: 'Сотрудник принял правки',
+        message: accMsg,
+        type: 'EDITS_ACCEPTED',
+        actionUrl: accUrl,
+        reportId: id,
+        dedupKey: `rep_edits_acc:${id}:${reviewerId}`,
+        ttlSeconds: 3600,
+      });
       sendWebPushToUser(db, String(reviewerId), {
         title: 'Сотрудник принял правки',
         body: accMsg,
         url: accUrl,
         tag: `rep_accept_${id}`,
-        category: 'reports'
+        category: 'reports',
+        dedupKey: `push_rep_edits_acc:${id}:${reviewerId}`,
+        dedupTtlSeconds: 3600,
       }).catch(() => {});
     }
 
@@ -6719,7 +6846,9 @@ app.post("/api/reports/:id/accept-edits", async (req, res) => {
             blocks: acceptedRich.blocks,
             markdown: acceptedRich.fallbackMarkdown,
             buttons: acceptedRich.buttonsString,
-            botToken
+            botToken,
+            dedupKey: `tg_rep_edits_acc:${id}`,
+            dedupTtlSeconds: 3600,
           }).catch(() => {});
         }
       }
@@ -7036,14 +7165,16 @@ app.put("/api/reports/:id/plan", async (req, res) => {
     if (isAccepted && existing.director_id) {
       const notifId = 'notif-plan-' + Date.now();
       try {
-        await db.run(`
-          INSERT INTO notifications (id, userId, title, message, type, isRead, timestamp)
-          VALUES (?, ?, 'Сотрудник принял план действий', ?, 'PLAN_ACCEPTED', 0, CURRENT_TIMESTAMP)
-        `, [
-          notifId,
-          existing.director_id,
-          `Сотрудник ${existing.employeeName || 'Сотрудник'} принял план действий по рапорту «${existing.templateTitle}».`
-        ]);
+        await insertInAppNotificationOnce(db, {
+          id: notifId,
+          userId: String(existing.director_id),
+          title: 'Сотрудник принял план действий',
+          message: `Сотрудник ${existing.employeeName || 'Сотрудник'} принял план действий по рапорту «${existing.templateTitle}».`,
+          type: 'PLAN_ACCEPTED',
+          reportId: id,
+          dedupKey: `plan_accepted:${id}:${existing.director_id}`,
+          ttlSeconds: 3600,
+        });
       } catch (ne) {
         console.warn("Could not insert plan accepted notification:", ne);
       }
@@ -7992,9 +8123,21 @@ app.get("/api/notifications", async (req, res) => {
 app.post("/api/notifications", async (req, res) => {
   try {
     const db = await getDb();
-    const { id, userId, title, message, type = 'SYSTEM', actionUrl } = req.body;
+    const { id, userId, title, message, type = 'SYSTEM', actionUrl, skipDedup } = req.body;
     const notifId = id || (10000000000 + Math.floor(Math.random() * 90000000000)).toString();
     const nowIso = new Date().toISOString();
+
+    if (userId && !skipDedup) {
+      const apiDedupKey = `api_notif:${userId}:${type}:${buildDedupHash(`${title || ''}|${message || ''}`)}`;
+      const claim = await claimHourlyDedupSlot(db, apiDedupKey, {
+        kind: 'api_notification',
+        target: String(userId),
+        ttlSeconds: 3600,
+      });
+      if (!claim.allowed) {
+        return res.json({ success: true, id: notifId, skippedDuplicate: true });
+      }
+    }
 
     await db.run(`
       INSERT OR REPLACE INTO notifications (id, userId, title, message, timestamp, isRead, type, created_at, actionUrl)
@@ -8020,7 +8163,8 @@ app.post("/api/notifications", async (req, res) => {
         body: String(message || ''),
         url: actionUrl || '/cabinet/notifications',
         tag: `notif_${notifId}`,
-        category
+        category,
+        skipHourlyDedup: Boolean(skipDedup),
       }).catch(() => {});
     }
 
@@ -10759,13 +10903,15 @@ const handleTelegramTestSend = async (req: express.Request, res: express.Respons
       sendResult = await sendTelegramRichMessage({
         chatId: targetChatId,
         markdown: textMessage,
-        buttons: buttons || undefined
+        buttons: buttons || undefined,
+        skipHourlyDedup: true,
       });
     } else {
       sendResult = await sendTelegramMessage({
         chatId: targetChatId,
         text: textMessage,
-        parseMode: "Markdown"
+        parseMode: "Markdown",
+        skipHourlyDedup: true,
       });
     }
 
@@ -12736,8 +12882,10 @@ function normalizeLandingReview(r: any, commentsMap: Record<string, any[]>) {
 app.get(["/api/landing/reviews", "/api/reviews"], async (req, res) => {
   try {
     const db = await getDb();
-    const reviews = await db.all(`SELECT * FROM landing_reviews ORDER BY created_at DESC`);
-    const comments = await db.all(`SELECT * FROM landing_review_comments ORDER BY created_at ASC`);
+    const [reviews, comments] = await Promise.all([
+      db.all(`SELECT * FROM landing_reviews ORDER BY created_at DESC`),
+      db.all(`SELECT * FROM landing_review_comments ORDER BY created_at ASC`),
+    ]);
 
     const commentsMap: Record<string, any[]> = {};
     for (const c of comments) {
@@ -13212,7 +13360,7 @@ app.post("/api/blog/sync-rss", async (req, res) => {
     const maxRewritesPerRun = maxRewritesRaw !== undefined ? Number(maxRewritesRaw) : 5;
     const skipAiRewrite = skipRewriteRaw === true || skipRewriteRaw === 'true' || skipRewriteRaw === '1';
     const category = typeof categoryRaw === 'string' && categoryRaw.trim() ? categoryRaw.trim() : undefined;
-    const result = await syncSavRssFeed({ limit, category, maxRewritesPerRun, skipAiRewrite });
+    const result = await syncSavRssFeed({ limit, category, maxRewritesPerRun, skipAiRewrite, forceSync: true });
     res.status(result.success ? 200 : 502).json(result);
   } catch (error: any) {
     res.status(500).json({ success: false, error: error?.message || "Ошибка синхронизации RSS" });
@@ -13275,7 +13423,7 @@ app.post("/api/blog/rewrite/:id", async (req, res) => {
     const { id } = req.params;
     const db = await getDb();
     await ensureSavRssBlogSchema(db);
-    const result = await rewriteBlogPostByIdAndSave(db, id);
+    const result = await rewriteBlogPostByIdAndSave(db, id, { force: true });
     if (!result.success) {
       return res.status(404).json(result);
     }
@@ -13328,7 +13476,7 @@ app.get("/api/blog/posts/:id", async (req, res) => {
     }
 
     // Increment views counter safely
-    await db.run(`UPDATE blog_posts SET views = COALESCE(views, 0) + 1 WHERE id = ?`, [post.id]);
+    await db.run(`UPDATE blog_posts SET views = COALESCE(views, 0) + 1 WHERE id = ?`, [post.id]).catch(() => {});
     post.views = (Number(post.views) || 0) + 1;
 
     res.json({ success: true, post: normalizeBlogPost(post) });
@@ -14176,10 +14324,12 @@ app.get("/api/system/version", async (req, res) => {
   res.setHeader("Pragma", "no-cache");
   try {
     const db = await getDb();
-    await db.run("CREATE TABLE IF NOT EXISTS system_settings (key TEXT PRIMARY KEY, value TEXT, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
     const row = await db.get("SELECT value FROM system_settings WHERE key = 'app_version'");
     if (!row || !row.value) {
-      await db.run("INSERT INTO system_settings (key, value) VALUES ('app_version', 'v.1.54') ON CONFLICT (key) DO NOTHING");
+      if (await db.ping(2500)) {
+        await db.run("CREATE TABLE IF NOT EXISTS system_settings (key TEXT PRIMARY KEY, value TEXT, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
+        await db.run("INSERT INTO system_settings (key, value) VALUES ('app_version', 'v.1.54') ON CONFLICT (key) DO NOTHING");
+      }
       return res.json({ success: true, version: "v.1.54" });
     }
     return res.json({ success: true, version: row.value });
@@ -14216,7 +14366,6 @@ app.get("/api/system/metrika", async (_req, res) => {
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
   try {
     const db = await getDb();
-    await db.run("CREATE TABLE IF NOT EXISTS system_settings (key TEXT PRIMARY KEY, value TEXT, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
     const row = await db.get("SELECT value FROM system_settings WHERE key = 'yandex_metrika_ids'").catch(() => null);
     const envRaw = [
       process.env.YANDEX_METRIKA_IDS,
@@ -14320,6 +14469,66 @@ async function initServer() {
         },
         appType: "spa",
       });
+      if (!enableHmr) {
+        // Vite 6 middlewareMode injects /@vite/client which still attempts WS :24678 even when hmr:false.
+        // Serve a clean WebSocket-free shim with the 5 exports expected by Vite modules and styles.
+        app.get("/@vite/client", (_req, res) => {
+          res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+          res.setHeader("Cache-Control", "no-store");
+          res.send(`const sheetsMap = new Map();
+if (typeof document !== "undefined") {
+  document.querySelectorAll("style[data-vite-dev-id]").forEach((el) => {
+    sheetsMap.set(el.getAttribute("data-vite-dev-id"), el);
+  });
+}
+export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElement : Object) {
+  close() {}
+}
+export function createHotContext() {
+  return {
+    data: {},
+    accept() {},
+    acceptExports() {},
+    dispose() {},
+    prune() {},
+    decline() {},
+    invalidate() {},
+    on() {},
+    off() {},
+    send() {},
+  };
+}
+export function injectQuery(url, queryToInject) {
+  if (!url || (url[0] !== "." && url[0] !== "/")) return url;
+  const pathname = url.replace(/[?#].*$/, "");
+  const { search, hash } = new URL(url, "http://vite.dev");
+  return \`\${pathname}?\${queryToInject}\${search ? "&" + search.slice(1) : ""}\${hash || ""}\`;
+}
+export function updateStyle(id, content) {
+  if (typeof document === "undefined") return;
+  let style = sheetsMap.get(id);
+  if (!style) {
+    style = document.createElement("style");
+    style.setAttribute("type", "text/css");
+    style.setAttribute("data-vite-dev-id", id);
+    style.textContent = content;
+    document.head.appendChild(style);
+    sheetsMap.set(id, style);
+  } else {
+    style.textContent = content;
+  }
+}
+export function removeStyle(id) {
+  if (typeof document === "undefined") return;
+  const style = sheetsMap.get(id);
+  if (style) {
+    style.remove();
+    sheetsMap.delete(id);
+  }
+}
+`);
+        });
+      }
       app.use(vite.middlewares);
     } else {
       const distPath = path.join(process.cwd(), "dist");
@@ -14331,15 +14540,35 @@ async function initServer() {
             if (
               filePath.endsWith(".html") ||
               filePath.endsWith("sw.js") ||
-              filePath.endsWith("registerSW.js")
+              filePath.endsWith("sw-push.js") ||
+              filePath.endsWith("registerSW.js") ||
+              filePath.endsWith(".webmanifest") ||
+              filePath.endsWith(".xml") ||
+              filePath.endsWith(".txt") ||
+              filePath.endsWith(".json")
             ) {
-              res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+              res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+              res.setHeader("Pragma", "no-cache");
+              res.setHeader("Expires", "0");
             }
           },
         })
       );
       app.get("*", (req, res) => {
-        res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+        if (
+          req.path.startsWith("/assets/") ||
+          /\.(?:js|mjs|cjs|css|map|svg|png|jpe?g|webp|gif|woff2?|ttf|ico|json|webmanifest|xml|txt)$/i.test(
+            req.path
+          )
+        ) {
+          res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+          return res.status(404).type("text/plain; charset=utf-8").send("Asset not found");
+        }
+        res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+        res.setHeader("Pragma", "no-cache");
+        res.setHeader("Expires", "0");
+        res.setHeader("Surrogate-Control", "no-store");
+        res.setHeader("Vary", "Accept, User-Agent");
         res.sendFile(path.join(distPath, "index.html"));
       });
     }

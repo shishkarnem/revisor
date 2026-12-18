@@ -19,6 +19,9 @@ export interface RobokassaConfig {
  */
 export async function initRobokassaDatabase(): Promise<void> {
   const db = await getDb();
+  if (!(await db.ping(2500))) {
+    return;
+  }
 
   // 1. Table system_configs (two dedicated rows for two domains)
   await db.exec(`

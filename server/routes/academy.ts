@@ -25,6 +25,9 @@ async function ensureAcademyTable(): Promise<void> {
   if (isTableInitialized) return;
   try {
     const db = await getDb();
+    if (typeof db?.ping === 'function' && !(await db.ping(2500))) {
+      return;
+    }
     await db.run(`
       CREATE TABLE IF NOT EXISTS academy_posts (
         id TEXT PRIMARY KEY,
@@ -51,7 +54,7 @@ async function ensureAcademyTable(): Promise<void> {
 
     isTableInitialized = true;
   } catch (err: any) {
-    console.error("❌ Failed to initialize academy_posts table in PostgreSQL:", err.message);
+    console.warn("⚠️ Deferred academy_posts initialization in PostgreSQL:", err?.message || err);
   }
 }
 

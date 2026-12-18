@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Edit3, Save, Eye, X, Bold, Italic, Quote, List, Code,
   Link as LinkIcon, Image as ImageIcon, ExternalLink, Columns2, Pin, PinOff, Wand2
@@ -63,6 +63,8 @@ export default function BlogPostEditorPage({
   const [isRewritingCurrent, setIsRewritingCurrent] = useState(false);
   const [savingPins, setSavingPins] = useState(false);
   const [pinBusyId, setPinBusyId] = useState<string | null>(null);
+  const syncRssLockRef = useRef(false);
+  const rewriteCurrentLockRef = useRef(false);
 
   // Active post fields
   const [editingId, setEditingId] = useState<string | null>(editPostId || null);
@@ -367,7 +369,8 @@ export default function BlogPostEditorPage({
   };
 
   const handleSyncSavRss = async () => {
-    if (syncingRss) return;
+    if (syncRssLockRef.current || syncingRss) return;
+    syncRssLockRef.current = true;
     setSyncingRss(true);
     try {
       const res = await fetch('/api/blog/sync-rss', {
@@ -388,12 +391,14 @@ export default function BlogPostEditorPage({
     } catch (err: any) {
       showNotice('Ошибка синхронизации RSS: ' + err.message, 5000);
     } finally {
+      syncRssLockRef.current = false;
       setSyncingRss(false);
     }
   };
 
   const handleRewriteCurrentPost = async () => {
-    if (!editingId || isRewritingCurrent) return;
+    if (!editingId || rewriteCurrentLockRef.current || isRewritingCurrent) return;
+    rewriteCurrentLockRef.current = true;
     setIsRewritingCurrent(true);
     try {
       const res = await fetch(`/api/blog/rewrite/${encodeURIComponent(editingId)}`, { method: 'POST' });
@@ -409,6 +414,7 @@ export default function BlogPostEditorPage({
     } catch (err: any) {
       showNotice('Ошибка AI-рерайта: ' + err.message, 4500);
     } finally {
+      rewriteCurrentLockRef.current = false;
       setIsRewritingCurrent(false);
     }
   };

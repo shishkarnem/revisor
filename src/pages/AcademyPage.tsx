@@ -111,7 +111,7 @@ export default function AcademyPage({ onNavigate, activeSlug, theme = 'dark' }: 
               publisher: {
                 '@type': 'Organization',
                 name: 'ООО РентРоп — ИИ Ревизор & ИИ Рапорт',
-                logo: { '@type': 'ImageObject', url: `${origin}/favicon-192.png` }
+                logo: { '@type': 'ImageObject', url: 'https://file.pro-talk.ru/tgf/GgMpJwQ9JCkYKglyGHQPNGNjO04SHD8GHjUsO189BgAAQTVZKRhQHAVJFUoZEyQqNS0sKx1iPW8KBggIdgUjExITMzg4NRQmEVBrZVICawB2UgdrCjgNKQkRJBVyNhwhaT8nQz0CdhBRAyAcKD4sGAMiDDQMAzouHg5oB3dWCmN4.png' }
               },
               inLanguage: 'ru-RU'
             },

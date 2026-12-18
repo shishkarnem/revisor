@@ -9,6 +9,7 @@ import {
 } from './schema';
 import { executeOffboardingStage } from './stages';
 import { resolveTargetRecord } from './preflight';
+import { acquireDistributedCronLock, releaseDistributedCronLock } from '../dedup/notificationGuard';
 
 const activeLocks = new Set<string>();
 
@@ -198,8 +199,11 @@ export async function startOffboardingJob(
 export async function processOffboardingJob(db: any, jobId: string) {
   if (activeLocks.has(jobId)) return;
   activeLocks.add(jobId);
+  let distLock: string | null = null;
 
   try {
+    distLock = await acquireDistributedCronLock(db, `offboard_job:${jobId}`, 180);
+    if (!distLock) return;
     await ensureOffboardingSchema(db);
     const jobRow = await db.get(`SELECT * FROM offboarding_jobs WHERE id = ? LIMIT 1`, [jobId]);
     if (!jobRow) return;
@@ -297,6 +301,7 @@ export async function processOffboardingJob(db: any, jobId: string) {
       [doneIso, doneIso, jobId]
     );
   } finally {
+    if (distLock) await releaseDistributedCronLock(db, `offboard_job:${jobId}`, distLock);
     activeLocks.delete(jobId);
   }
 }
@@ -320,7 +325,7 @@ export async function processPendingOffboardingJobs(db: any) {
       await processOffboardingJob(db, r.id);
     }
   } catch (err: any) {
-    console.error('[Offboarding Cron Worker Error]:', err?.message || err);
+    console.warn('[Offboarding Cron Worker Warning]:', err?.message || err);
   }
 }
 
